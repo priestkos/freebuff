@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rain Window — After Dark</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='2' fill='%230d3c4e'/%3E%3Crect x='6' y='6' width='4' height='5' fill='%23ffd88e'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#120d0b">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="scene.css">
+<style>
+  :root {
+    --bg: #120d0b;
+    --hud-bg: rgba(18, 12, 10, .55); --hud-line: rgba(255, 226, 190, .2); --hud-ink: rgba(255, 232, 206, .86);
+    --hud-hover: rgba(60, 38, 26, .8); --hud-hi: #fff7ea; --hud-line-hi: rgba(255, 226, 190, .45);
+    --hud-text: rgba(255, 226, 196, .62); --hud-shadow: rgba(8, 5, 4, .9);
+    --toast-bg: rgba(24, 18, 14, .9); --toast-line: rgba(255, 226, 190, .25); --toast-ink: #ffeeda;
+  }
+</style>
+</head>
+<body>
+<canvas id="cvs" aria-label="Rain on a window in a warm room. Click the glass to draw a drop down it. Click the lamp across the road to turn it off or on. Keys: L lamp, G glass, M sound, W rest."></canvas>
+<div class="hud">
+  <a href="index.html" title="After Dark home">After Dark</a>
+  <a href="snow.html" title="Snow Cabin">Snow Cabin</a>
+  <button id="soundBtn" type="button" aria-pressed="false">Sound off</button>
+  <input id="vol" class="vol" type="range" min="0" max="100" step="1" value="80" aria-label="Sound volume">
+  <button id="linkBtn" type="button" title="Copy a link to this exact view">Copy link</button>
+  <button id="restBtn" type="button" title="Hide the buttons and rest (W)" aria-pressed="false">Rest</button>
+  <button id="wxBtn" type="button" title="Use the weather near you">Use my weather</button>
+  <button class="sr-only" id="srLamp" type="button">Turn the lamp across the road off or on</button>
+  <button class="sr-only" id="srGlass" type="button">Tap the glass to draw a drop</button>
+</div>
+<div id="hud"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="watchFade" aria-hidden="true"></div>
+<div id="firstGuide" hidden>
+  <div class="guide-card" role="dialog" aria-modal="true" aria-labelledby="guideTitle2">
+    <h2 id="guideTitle2">Rain Window</h2>
+    <ul>
+      <li>Tap the glass to draw a drop down it.</li>
+      <li>Tap the lamp across the road to turn it off or on.</li>
+      <li>Use Copy link to share this exact view.</li>
+    </ul>
+    <button id="guideOk" type="button">Got it</button>
+  </div>
+</div>
+<script src="visitor.js"></script>
+<script>
+(() => {
+  'use strict';
+  const cvs = document.getElementById('cvs');
+  const ctx = cvs.getContext('2d');
+  const hudEl = document.getElementById('hud');
+  const calm = AfterDark.reduceMotion();
+  const { clamp, rand, lerp, mix, rgb, toast } = AfterDark;
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const hT = parseFloat(hash.get('t'));
+  const fixedH = Number.isFinite(hT) ? ((hT % 24) + 24) % 24 : null;
+  function hourNow() { return fixedH !== null ? fixedH : AfterDark.hourNow(); }
+
+  let W = 0, H = 0, DPR = 1, t = 0, rafId = 0, running = false, lastNow = 0;
+  let win = { x: 0, y: 0, w: 0, h: 0, f: 14 };
+  let glass = { x: 0, y: 0, w: 0, h: 0 };
+  let groundY = 0, streetH = 0, lampLen = 0;
+  let buildings = [];
+  let rainDrops = [], runners = [], beads = [], walkers = [], splashes = [];
+  let walkerIn = 1.2;
+  let lampOn = true, hudText = '', watchOn = false, watchT = 0;
+  const WATCH_LEN = 120;
+  const hashW = hash.get('w');
+  let wxr = AfterDark.weather();
+  if (hashW === 'rain') wxr = { rain: true, snow: false, cold: null };
+  else if (hashW === 'snow') wxr = { rain: false, snow: true, cold: null };
+  else if (hashW === 'off') wxr = { rain: false, snow: false, cold: null };
+  const pref = AfterDark.soundPref();
+  let soundOn = pref.on, vol = pref.vol;
+  if (AfterDark.visit('rain').earned.includes('explorer')) toast('Badge earned: Opened all three scenes', 3200);
+
+  // ---------- sound: rain hiss and a low rumble (off by default) ----------
+  const audio = {
+    ac: null, master: null, hiss: null, rumble: null,
+    ensure() {
+      if (this.ac) return true;
+      const base = AfterDark.audioBase();
+      if (!base) return false;
+      const ac = base.ac; this.ac = ac; this.master = base.master;
+      const s1 = ac.createBufferSource(); s1.buffer = AfterDark.noiseBuffer(ac, 2, false); s1.loop = true;
+      const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 0.3;
+      const g1 = ac.createGain(); g1.gain.value = 0;
+      s1.connect(bp); bp.connect(g1); g1.connect(this.master); s1.start(); this.hiss = g1;
+      const s2 = ac.createBufferSource(); s2.buffer = AfterDark.noiseBuffer(ac, 4, true); s2.loop = true;
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 220;
+      const g2 = ac.createGain(); g2.gain.value = 0;
+      s2.connect(lp); lp.connect(g2); g2.connect(this.master); s2.start(); this.rumble = g2;
+      return true;
+    },
+    enable() {
+      if (!this.ensure()) return false;
+      if (this.ac.state === 'suspended') this.ac.resume();
+      this.master.gain.setTargetAtTime(0.8 * vol, this.ac.currentTime, 0.3);
+      this.tick();
+      return true;
+    },
+    disable() { if (this.ac) this.master.gain.setTargetAtTime(0.0001, this.ac.currentTime, 0.2); },
+    tick() {
+      if (!this.ac || !soundOn) return;
+      const now = this.ac.currentTime;
+      if (this.hiss) this.hiss.gain.setTargetAtTime(rainAmount() * 0.22, now, 0.4);
+      if (this.rumble) this.rumble.gain.setTargetAtTime(0.3, now, 0.5);
+    },
+    tap(pan) {
+      if (!soundOn || !this.ac) return;
+      const ac = this.ac, t0 = ac.currentTime;
+      const o = ac.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(880 + rand(-120, 120), t0);
+      o.frequency.exponentialRampToValueAtTime(360, t0 + 0.09);
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.05, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+      o.connect(g);
+      if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); p.connect(this.master); g.connect(p); }
+      else g.connect(this.master);
+      o.start(t0); o.stop(t0 + 0.2);
+    },
+  };
+
+  function rainAmount() {
+    let k = 0.62;
+    if (wxr) k = wxr.rain ? 1 : (wxr.snow ? 0.4 : 0.5);
+    return k;
+  }
+  function windNow() { return calm ? 0.45 : 0.45 + 0.25 * Math.sin(t * 0.27) + 0.18 * Math.sin(t * 0.71 + 1.1); }
+
+  // ---------- layout ----------
+  function computeLayout() {
+    const mx = Math.max(18, W * 0.1), my = Math.max(62, H * 0.1);
+    const bottomPad = Math.max(84, H * 0.17);
+    win = { x: mx, y: my, w: W - 2 * mx, h: Math.min(H - my - bottomPad, H * 0.72), f: 14 };
+    glass = { x: win.x + win.f, y: win.y + win.f, w: win.w - 2 * win.f, h: win.h - 2 * win.f };
+    groundY = glass.y + glass.h * 0.76;
+    streetH = glass.y + glass.h - groundY;
+    lampLen = glass.h * 0.46;
+
+    buildings = [];
+    let x = glass.x - 20;
+    while (x < glass.x + glass.w) {
+      const bw = rand(glass.w * 0.1, glass.w * 0.2);
+      const bh = rand(glass.h * 0.22, glass.h * 0.5);
+      const lights = [];
+      const cols = Math.max(1, Math.floor(bw / 22)), rows = Math.max(1, Math.floor(bh / 24));
+      for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+        if (Math.random() < 0.45) lights.push({ x: x + 7 + c * (bw - 10) / cols, y: groundY - bh + 12 + r * (bh - 14) / rows, w: 6, h: 7 });
+      }
+      buildings.push({ x, w: bw, h: bh, lights });
+      x += bw + rand(2, 10);
+    }
+
+    const nRain = Math.round((calm ? 34 : 80) * (0.7 + 0.5 * rainAmount()));
+    rainDrops = [];
+    for (let i = 0; i < nRain; i++) rainDrops.push({ x: rand(glass.x, glass.x + glass.w), y: rand(glass.y, glass.y + glass.h), len: rand(9, 22), sp: rand(320, 560) });
+    beads = [];
+    const nb = calm ? 12 : 26;
+    for (let i = 0; i < nb; i++) beads.push({ x: rand(0.02, 0.98), y: rand(0.02, 0.96), r: rand(1.6, 3.4) });
+    runners = [];
+    const nr = calm ? 3 : 7;
+    for (let i = 0; i < nr; i++) runners.push(makeRunner(rand(glass.x + 10, glass.x + glass.w - 10), rand(glass.y + 10, glass.y + glass.h * 0.6), rand(2.4, 4.2), rand(18, 46)));
+    walkers = [];
+    walkerIn = 0.8;
+  }
+  function makeRunner(x, y, r, sp) {
+    return { x, y, r, sp, wob: rand(0, 6), age: 0, start: y, px: x, py: y };
+  }
+
+  // ---------- lamp across the road ----------
+  function lampBase() { return { x: glass.x + glass.w * 0.77, y: groundY + 4 }; }
+  function lampSway() { return calm ? 0 : (Math.sin(t * 0.55) * 0.05 + Math.sin(t * 1.6 + 0.6) * 0.014) * (0.5 + windNow()); }
+  function lampHead() {
+    const b = lampBase(), a = lampSway();
+    const lx = -lampLen * 0.16, ly = -lampLen - 6;
+    return { x: b.x + lx * Math.cos(a) - ly * Math.sin(a), y: b.y + lx * Math.sin(a) + ly * Math.cos(a) };
+  }
+  function toggleLamp() {
+    lampOn = !lampOn;
+    toast(lampOn ? 'The lamp across the road is on' : 'The lamp across the road is off');
+  }
+
+  // ---------- walkers ----------
+  function spawnWalker() {
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const s = rand(0.8, 1.12);
+    const speed = rand(16, 30) * (wxr && wxr.rain ? 1.15 : 1);
+    walkers.push({
+      dir, s, speed, depth: rand(0.1, 1),
+      x: dir === 1 ? glass.x - 60 : glass.x + glass.w + 60,
+      hue: ['#c8553d', '#d9a441', '#5b8c85', '#8a5a8c', '#c96b4a', '#b9495b'][Math.floor(Math.random() * 6)],
+      ph: rand(0, 6),
+    });
+  }
+  function updateWalkers(dt) {
+    walkerIn -= dt;
+    if (walkerIn <= 0) {
+      walkerIn = rand(2.4, 6.5) * (wxr && wxr.rain ? 0.75 : 1.1);
+      if (walkers.length < (calm ? 1 : 3)) spawnWalker();
+    }
+    for (let i = walkers.length - 1; i >= 0; i--) {
+      const w = walkers[i];
+      w.x += w.dir * w.speed * dt;
+      if (w.x < glass.x - 90 || w.x > glass.x + glass.w + 90) walkers.splice(i, 1);
+    }
+  }
+  function drawWalker(w) {
+    const y = groundY + streetH * 0.34 + w.depth * streetH * 0.42;
+    const cad = 3.2 + w.speed * 0.06;
+    const step = calm ? 0 : Math.sin(t * cad + w.ph);
+    const bob = calm ? 0 : Math.abs(Math.sin(t * cad + w.ph)) * 1.6;
+    ctx.save();
+    ctx.translate(w.x, y - bob);
+    ctx.scale(w.dir * w.s, w.s);
+    ctx.translate(0, -bob);
+    const dark = '#0a1016';
+    ctx.strokeStyle = dark; ctx.lineCap = 'round';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, -22); ctx.lineTo(-4 + step * 4, 0);
+    ctx.moveTo(0, -22); ctx.lineTo(4 - step * 4, 0);
+    ctx.stroke();
+    ctx.fillStyle = dark;
+    ctx.beginPath(); ctx.ellipse(0, -33, 8, 15, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(1, -52, 6, 0, Math.PI * 2); ctx.fill();
+    // umbrella
+    ctx.strokeStyle = w.hue; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(3, -32); ctx.lineTo(3, -74); ctx.stroke();
+    ctx.fillStyle = w.hue;
+    ctx.beginPath(); ctx.arc(3, -64, 29, Math.PI, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath(); ctx.moveTo(-26, -64); ctx.quadraticCurveTo(3, -72, 3, -64); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = w.hue;
+    ctx.beginPath(); ctx.arc(3, -92, 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // ---------- scene draw ----------
+  function drawOutside() {
+    const h = hourNow();
+    const K = AfterDark.nightK(h), wind = windNow();
+    const dusk = (h >= 17.4 && h < 19.8) ? Math.sin((h - 17.4) / 2.4 * Math.PI) : ((h >= 4.8 && h < 7.4) ? Math.sin((h - 4.8) / 2.6 * Math.PI) : 0);
+    let top = mix([126, 150, 164], [9, 22, 40], K);
+    let bot = mix([182, 200, 208], [20, 44, 64], K);
+    top = mix(top, [96, 62, 84], dusk * 0.7);
+    bot = mix(bot, [196, 112, 92], dusk * 0.7);
+    const sky = ctx.createLinearGradient(0, glass.y, 0, groundY);
+    sky.addColorStop(0, rgb(top, 1)); sky.addColorStop(1, rgb(bot, 1));
+    ctx.fillStyle = sky;
+    ctx.fillRect(glass.x, glass.y, glass.w, glass.h);
+
+    // far buildings
+    for (const b of buildings) {
+      ctx.fillStyle = rgb(mix([70, 86, 100], [7, 15, 26], K), 1);
+      ctx.fillRect(b.x, groundY - b.h, b.w, b.h);
+      if (K > 0.25) {
+        ctx.fillStyle = `rgba(255, 208, 130, ${0.28 + 0.5 * K})`;
+        for (const l of b.lights) ctx.fillRect(l.x, l.y, l.w, l.h);
+      }
+    }
+    // street
+    const st = ctx.createLinearGradient(0, groundY, 0, glass.y + glass.h);
+    st.addColorStop(0, rgb(mix([44, 56, 68], [10, 20, 32], K), 1));
+    st.addColorStop(1, rgb(mix([28, 38, 48], [5, 11, 20], K), 1));
+    ctx.fillStyle = st;
+    ctx.fillRect(glass.x, groundY, glass.w, streetH);
+    // kerb line
+    ctx.fillStyle = rgb(mix([120, 136, 148], [22, 34, 48], K), 1);
+    ctx.fillRect(glass.x, groundY, glass.w, 2);
+    // warm reflections on the wet street
+    const lh = lampHead();
+    if (lampOn) {
+      const rg = ctx.createLinearGradient(0, groundY, 0, glass.y + glass.h);
+      rg.addColorStop(0, 'rgba(255, 200, 120, 0.34)');
+      rg.addColorStop(1, 'rgba(255, 170, 90, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.moveTo(lh.x - 8, groundY + 2); ctx.lineTo(lh.x + 8, groundY + 2);
+      ctx.lineTo(lh.x + 34, glass.y + glass.h); ctx.lineTo(lh.x - 34, glass.y + glass.h);
+      ctx.closePath(); ctx.fill();
+    }
+    if (K > 0.3) {
+      ctx.fillStyle = `rgba(255, 208, 130, ${0.1 * K})`;
+      for (const b of buildings) {
+        if (!b.lights.length) continue;
+        ctx.fillRect(b.x + 6, groundY + 4, b.w - 12, streetH * 0.55);
+      }
+    }
+
+    // tree on the left of the window, colour follows the season
+    drawTree(K);
+
+    // walkers
+    for (const w of walkers) drawWalker(w);
+
+    // lamp
+    drawLamp(K, lh);
+
+    // rain outside
+    const amt = rainAmount();
+    ctx.strokeStyle = `rgba(206, 232, 252, ${0.2 + 0.2 * K})`;
+    ctx.lineWidth = 1.2; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const d of rainDrops) {
+      const slant = 3 + wind * 7;
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x - slant * 0.45, d.y - d.len);
+    }
+    ctx.stroke();
+  }
+  function drawTree(K) {
+    const season = AfterDark.season(new Date());
+    const tx = glass.x + glass.w * 0.13, base = groundY + 2;
+    const th = glass.h * 0.3;
+    const bark = rgb(mix([64, 48, 38], [8, 10, 14], K * 0.8), 1);
+    ctx.strokeStyle = bark; ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(4, glass.w * 0.007);
+    ctx.beginPath(); ctx.moveTo(tx, base); ctx.lineTo(tx, base - th * 0.7); ctx.stroke();
+    ctx.lineWidth = Math.max(2, glass.w * 0.004);
+    const branches = [[-0.3, -0.85], [0.3, -0.9], [-0.16, -1.05], [0.2, -1.12]];
+    for (const [bx, by] of branches) {
+      ctx.beginPath(); ctx.moveTo(tx, base - th * 0.62); ctx.quadraticCurveTo(tx + bx * th * 0.5, base + by * th * 0.8, tx + bx * th, base + by * th); ctx.stroke();
+    }
+    const leafCol = { spring: [86, 138, 92], summer: [52, 104, 76], autumn: [176, 100, 52], winter: null }[season];
+    if (!leafCol) return;
+    const c = mix(leafCol, [10, 16, 22], K * 0.72);
+    const sway = calm ? 0 : Math.sin(t * 0.7) * 2 * windNow();
+    ctx.fillStyle = rgb(c, 0.92);
+    for (const [ox, oy, r] of [[-0.28, -0.86, 0.2], [0.26, -0.92, 0.22], [0, -1.06, 0.24], [-0.08, -0.82, 0.18], [0.12, -0.84, 0.17]]) {
+      ctx.beginPath();
+      ctx.arc(tx + ox * th + sway, base + oy * th, r * th, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  function drawLamp(K, lh) {
+    const b = lampBase(), a = lampSway();
+    const on = lampOn;
+    if (on) {
+      const glowR = glass.h * 0.34;
+      const g = ctx.createRadialGradient(lh.x, lh.y, 2, lh.x, lh.y, glowR);
+      g.addColorStop(0, `rgba(255, 222, 150, ${0.55 + 0.35 * K})`);
+      g.addColorStop(0.35, `rgba(255, 190, 100, ${0.2 + 0.14 * K})`);
+      g.addColorStop(1, 'rgba(255, 170, 90, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(lh.x, lh.y, glowR, 0, Math.PI * 2); ctx.fill();
+      // light cone on the street
+      const cone = ctx.createLinearGradient(0, lh.y, 0, groundY + streetH * 0.4);
+      cone.addColorStop(0, 'rgba(255, 214, 140, 0.2)');
+      cone.addColorStop(1, 'rgba(255, 190, 110, 0)');
+      ctx.fillStyle = cone;
+      ctx.beginPath();
+      ctx.moveTo(lh.x - 5, lh.y); ctx.lineTo(lh.x + 5, lh.y);
+      ctx.lineTo(lh.x + glass.w * 0.13, groundY + streetH * 0.45); ctx.lineTo(lh.x - glass.w * 0.13, groundY + streetH * 0.45);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.rotate(a);
+    ctx.strokeStyle = rgb(mix([40, 52, 62], [8, 14, 22], K), 1);
+    ctx.lineWidth = Math.max(3, glass.w * 0.005);
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -lampLen); ctx.quadraticCurveTo(0, -lampLen - 10, -lampLen * 0.16, -lampLen - 6); ctx.stroke();
+    ctx.fillStyle = rgb(mix([40, 52, 62], [8, 14, 22], K), 1);
+    ctx.beginPath(); ctx.ellipse(0, 0, 7, 3, 0, 0, Math.PI * 2); ctx.fill();
+    // lamp head
+    ctx.fillStyle = '#1c2630';
+    ctx.beginPath(); ctx.ellipse(-lampLen * 0.16, -lampLen - 6, 11, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = on ? '#ffe2a4' : '#26323c';
+    ctx.beginPath(); ctx.arc(-lampLen * 0.16, -lampLen - 2, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function update(dt) {
+    t += dt;
+    if (watchOn) {
+      watchT += dt;
+      if (watchT > WATCH_LEN - 8) watchFade.classList.add('on');
+      if (watchT >= WATCH_LEN && running) {
+        running = false;
+        cancelAnimationFrame(rafId);
+        if (audio.ac && audio.ac.state === 'running') { const p = audio.ac.suspend(); if (p && p.catch) p.catch(() => {}); }
+      }
+    }
+    const wind = windNow();
+    for (const d of rainDrops) {
+      d.y += d.sp * dt;
+      d.x -= (3 + wind * 7) * 0.45 * dt * 8;
+      if (d.y > glass.y + glass.h) { d.y = glass.y - rand(0, 30); d.x = rand(glass.x, glass.x + glass.w); }
+      if (d.x < glass.x - 10) d.x = glass.x + glass.w + 6;
+    }
+    // drops that run down the glass
+    for (let i = runners.length - 1; i >= 0; i--) {
+      const r = runners[i];
+      r.age += dt;
+      r.py = r.y;
+      r.y += r.sp * dt;
+      r.px = r.x;
+      r.x += Math.sin(t * 1.7 + r.wob) * 5 * dt + (calm ? 0 : wind * 4 * dt);
+      if (r.y - r.start > glass.h * (0.35 + (r.r * 0.05)) && Math.random() < dt * 0.5) r.sp += 25 * dt;
+      if (r.y > glass.y + glass.h + 5 || r.age > 26) {
+        runners.splice(i, 1);
+        if (runners.length < (calm ? 3 : 7)) runners.push(makeRunner(rand(glass.x + 12, glass.x + glass.w - 12), glass.y + rand(0, 20), rand(2.2, 4), rand(16, 40)));
+      }
+    }
+    for (let i = splashes.length - 1; i >= 0; i--) {
+      const s = splashes[i];
+      s.life += dt;
+      if (s.life > 0.9) splashes.splice(i, 1);
+    }
+    updateWalkers(dt);
+    audio.tick();
+  }
+
+  function draw() {
+    // room wall
+    const wall = ctx.createLinearGradient(0, 0, 0, H);
+    wall.addColorStop(0, '#241812'); wall.addColorStop(1, '#0f0b09');
+    ctx.fillStyle = wall;
+    ctx.fillRect(0, 0, W, H);
+
+    // glass
+    ctx.save();
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(glass.x, glass.y, glass.w, glass.h, 5); else ctx.rect(glass.x, glass.y, glass.w, glass.h);
+    ctx.clip();
+    drawOutside();
+
+    // beads on the glass
+    for (const b of beads) {
+      const x = glass.x + b.x * glass.w, y = glass.y + b.y * glass.h;
+      ctx.fillStyle = 'rgba(214, 238, 255, 0.42)';
+      ctx.beginPath(); ctx.arc(x, y, b.r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.beginPath(); ctx.arc(x - b.r * 0.3, y - b.r * 0.35, b.r * 0.34, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(214, 238, 255, 0.2)';
+      ctx.lineWidth = Math.max(1, b.r * 0.5);
+      ctx.beginPath(); ctx.moveTo(x + b.r * 0.2, y + b.r); ctx.lineTo(x + b.r * 0.2, y + b.r + b.r * 2.2); ctx.stroke();
+    }
+    // runners with wet trails
+    for (const r of runners) {
+      const tx = clamp(r.x, glass.x, glass.x + glass.w), ty = clamp(r.y, glass.y, glass.y + glass.h);
+      const len = Math.min(glass.h * 0.55, Math.max(0, r.y - r.start));
+      const tg = ctx.createLinearGradient(0, ty - len, 0, ty);
+      tg.addColorStop(0, 'rgba(214, 238, 255, 0)');
+      tg.addColorStop(1, 'rgba(214, 238, 255, 0.34)');
+      ctx.strokeStyle = tg;
+      ctx.lineWidth = r.r * 1.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(tx, ty - len); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.fillStyle = 'rgba(222, 242, 255, 0.62)';
+      ctx.beginPath(); ctx.ellipse(tx, ty, r.r, r.r * 1.25, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.beginPath(); ctx.arc(tx - r.r * 0.3, ty - r.r * 0.4, r.r * 0.35, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const s of splashes) {
+      const k = s.life / 0.9;
+      ctx.strokeStyle = `rgba(224, 242, 255, ${0.5 * (1 - k)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(s.x, s.y, 4 + k * 22, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+
+    // window frame and bars
+    const wood = '#3a2517', woodL = '#5a3d27';
+    ctx.strokeStyle = wood; ctx.lineWidth = win.f;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(win.x, win.y, win.w, win.h, 10); else ctx.rect(win.x, win.y, win.w, win.h);
+    ctx.stroke();
+    ctx.strokeStyle = woodL; ctx.lineWidth = 1.5;
+    ctx.strokeRect(win.x - win.f / 2 + 1, win.y - win.f / 2 + 1, win.w + win.f - 2, win.h + win.f - 2);
+    ctx.fillStyle = wood;
+    ctx.fillRect(win.x + win.w / 2 - 5, glass.y, 10, glass.h);
+    const barY = glass.y + glass.h * 0.4;
+    ctx.fillRect(glass.x, barY - 5, glass.w, 10);
+    ctx.fillStyle = woodL;
+    ctx.fillRect(win.x + win.w / 2 - 5, glass.y, 2, glass.h);
+    ctx.fillRect(glass.x, barY - 5, glass.w, 2);
+
+    // sill
+    const sillY = win.y + win.h;
+    ctx.fillStyle = '#4a3120';
+    ctx.fillRect(win.x - 16, sillY, win.w + 32, 14);
+    ctx.fillStyle = 'rgba(255, 220, 180, 0.16)';
+    ctx.fillRect(win.x - 16, sillY, win.w + 32, 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+    ctx.fillRect(win.x - 16, sillY + 14, win.w + 32, 3);
+
+    // warm mug on the sill
+    const mx = win.x + win.w * 0.84, my = sillY;
+    ctx.fillStyle = '#c9b7a2';
+    ctx.beginPath();
+    if (ctx.roundRect) { ctx.roundRect(mx - 14, my - 30, 28, 30, 4); ctx.fill(); } else ctx.fillRect(mx - 14, my - 30, 28, 30);
+    ctx.strokeStyle = '#c9b7a2'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(mx + 15, my - 16, 8, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+    ctx.fillStyle = '#3a2517';
+    ctx.beginPath(); ctx.ellipse(mx, my - 30, 14, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+    if (!calm) {
+      ctx.strokeStyle = 'rgba(255, 236, 214, 0.3)'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+      for (let i = -1; i <= 1; i++) {
+        const sx = mx + i * 7, ph = t * 0.8 + i;
+        ctx.beginPath();
+        ctx.moveTo(sx, my - 36);
+        ctx.quadraticCurveTo(sx + Math.sin(ph) * 6, my - 48, sx, my - 60);
+        ctx.stroke();
+      }
+    }
+
+    // warm room light and a soft dark edge
+    const vig = ctx.createRadialGradient(W * 0.5, H * 0.45, Math.min(W, H) * 0.25, W * 0.5, H * 0.5, Math.max(W, H) * 0.78);
+    vig.addColorStop(0, 'rgba(20, 10, 6, 0)');
+    vig.addColorStop(1, 'rgba(10, 6, 4, 0.55)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+    const warm = ctx.createRadialGradient(mx, my - 10, 4, mx, my - 10, Math.min(W, H) * 0.5);
+    warm.addColorStop(0, 'rgba(255, 170, 90, 0.12)');
+    warm.addColorStop(1, 'rgba(255, 170, 90, 0)');
+    ctx.fillStyle = warm;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function frame(now) {
+    if (!running) return;
+    const dt = Math.min((now - lastNow) / 1000, 0.05);
+    lastNow = now;
+    update(dt);
+    draw();
+    const se = AfterDark.season(new Date());
+    const txt = AfterDark.clockStr(hourNow()) + ' · ' + se + ' · ' +
+      (wxr ? (wxr.rain ? 'rain near you' : (wxr.snow ? 'snow near you' : 'no rain near you')) : 'steady rain') + ' · tap the glass';
+    if (txt !== hudText) { hudText = txt; hudEl.textContent = txt; }
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function resize() {
+    DPR = calm ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    cvs.width = Math.round(W * DPR); cvs.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    computeLayout();
+  }
+
+  // ---------- input ----------
+  function tapGlass(x, y) {
+    if (x == null) x = glass.x + rand(glass.w * 0.15, glass.w * 0.85);
+    if (y == null) y = glass.y + rand(glass.h * 0.12, glass.h * 0.7);
+    runners.push(makeRunner(x, y, rand(3.6, 5), rand(34, 70)));
+    splashes.push({ x, y, life: 0 });
+    audio.tap((x / W) * 2 - 1);
+  }
+  cvs.addEventListener('pointerdown', (e) => {
+    if (watchOn) { setWatch(false); return; }
+    const x = e.clientX, y = e.clientY;
+    const lh = lampHead();
+    if (Math.hypot(x - lh.x, y - lh.y) < Math.max(30, glass.h * 0.09)) {
+      toggleLamp();
+      audio.tap((x / W) * 2 - 1);
+      return;
+    }
+    if (x > glass.x && x < glass.x + glass.w && y > glass.y && y < glass.y + glass.h) tapGlass(x, y);
+  }, { passive: true });
+
+  // ---------- sound and volume (choice and volume are shared with every page) ----------
+  const sndBtn = document.getElementById('soundBtn');
+  const volEl = document.getElementById('vol');
+  volEl.value = Math.round(vol * 100);
+  function showSoundBtn() {
+    sndBtn.classList.toggle('on', soundOn);
+    sndBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+    sndBtn.textContent = soundOn ? 'Sound on' : 'Sound off';
+  }
+  showSoundBtn();
+  function setSound(v) {
+    if (v && !audio.enable()) { toast('This browser cannot play sound'); return; }
+    soundOn = v;
+    if (v) audio.tick(); else audio.disable();
+    AfterDark.setSoundPref({ on: v });
+    showSoundBtn();
+  }
+  sndBtn.addEventListener('click', () => setSound(!soundOn));
+  volEl.addEventListener('input', () => {
+    vol = Math.max(0, Math.min(1, Number(volEl.value) / 100));
+    AfterDark.setSoundPref({ vol });
+    if (audio.ac && soundOn) audio.master.gain.setTargetAtTime(0.8 * vol, audio.ac.currentTime, 0.1);
+  });
+  // a saved "on" starts at the first tap or key: browsers need a user action first
+  window.addEventListener('pointerdown', () => { if (soundOn && !audio.ac) audio.enable(); }, { passive: true });
+
+  // ---------- rest mode: hide the buttons, fade out, stop after two minutes ----------
+  const watchFade = document.getElementById('watchFade');
+  const restBtn = document.getElementById('restBtn');
+  function setWatch(v) {
+    watchOn = v; watchT = 0;
+    document.body.classList.toggle('watch', v);
+    restBtn.classList.toggle('on', v);
+    restBtn.setAttribute('aria-pressed', v ? 'true' : 'false');
+    if (!v) {
+      watchFade.classList.remove('on');
+      if (!running) { running = true; lastNow = performance.now(); rafId = requestAnimationFrame(frame); }
+      if (soundOn) audio.enable();
+    }
+  }
+  restBtn.addEventListener('click', () => setWatch(!watchOn));
+
+  // ---------- copy a link to this exact view ----------
+  document.getElementById('linkBtn').addEventListener('click', async () => {
+    const w = wxr ? (wxr.snow ? 'snow' : (wxr.rain ? 'rain' : 'off')) : '';
+    const hNow = fixedH !== null ? fixedH : hourNow();
+    const url = location.origin + location.pathname + '#t=' + hNow.toFixed(2) + (w ? '&w=' + w : '');
+    let ok = false;
+    try { await navigator.clipboard.writeText(url); ok = true; } catch (e) { ok = false; }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+      } catch (e) { ok = false; }
+    }
+    if (ok) toast('Link copied. It opens this exact view.');
+    else { history.replaceState(null, '', '#' + url.split('#')[1]); toast('Link is in the address bar'); }
+  });
+
+  // keyboard and screen-reader controls
+  document.getElementById('srLamp').addEventListener('click', toggleLamp);
+  document.getElementById('srGlass').addEventListener('click', () => tapGlass());
+
+  AfterDark.useWeatherButton(document.getElementById('wxBtn'), (w) => {
+    wxr = w;
+    toast(w.rain ? 'Live weather: rain is falling' : (w.snow ? 'Live weather: snow is falling' : 'Live weather: no rain'));
+    computeLayout();
+  }, 'Could not read the weather. The rain stays steady.');
+
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (watchOn) { setWatch(false); return; }
+    if (soundOn && !audio.ac) audio.enable();
+    const k = e.key.toLowerCase();
+    if (k === 'm') setSound(!soundOn);
+    if (k === 'l') toggleLamp();
+    if (k === 'g') tapGlass();
+    if (k === 'w') setWatch(true);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { running = false; cancelAnimationFrame(rafId); if (audio.ac && audio.ac.state === 'running') { const p = audio.ac.suspend(); if (p && p.catch) p.catch(() => {}); } }
+    else if (!running) { running = true; lastNow = performance.now(); rafId = requestAnimationFrame(frame); if (soundOn && audio.ac && audio.ac.state === 'suspended') audio.ac.resume(); }
+  });
+  let rz = 0;
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(resize, 160); });
+
+  // first visit: show three short tips
+  const guideEl = document.getElementById('firstGuide');
+  try { if (localStorage.getItem('afterdark.guide.rain') !== '1') guideEl.hidden = false; } catch (e) { /* ignore */ }
+  function closeGuide() {
+    guideEl.hidden = true;
+    try { localStorage.setItem('afterdark.guide.rain', '1'); } catch (e) { /* ignore */ }
+  }
+  document.getElementById('guideOk').addEventListener('click', closeGuide);
+  guideEl.addEventListener('click', (e) => { if (e.target === guideEl) closeGuide(); });
+
+  resize();
+  running = true;
+  lastNow = performance.now();
+  rafId = requestAnimationFrame(frame);
+  // follow the weather near you: refresh on each visit when the user turned it on
+  if (AfterDark.followWeather() && hashW == null && !wxr) {
+    AfterDark.fetchWeather().then((w) => { wxr = w; computeLayout(); }).catch(() => {});
+  }
+  AfterDark.registerSW();
+})();
+</script>
+</body>
+</html>

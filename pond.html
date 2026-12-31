@@ -1,0 +1,3161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Night Pond</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%230d3c4e'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%23ff8a3d'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#04121a">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #04121a; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; touch-action: none; }
+
+  #hint {
+    position: fixed; left: 50%; bottom: calc(8vh + 64px); transform: translateX(-50%);
+    font: 500 12px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: .28em; text-transform: uppercase; color: rgba(190, 232, 240, .72);
+    pointer-events: none; transition: opacity 2s ease; white-space: nowrap; text-align: center;
+    text-shadow: 0 0 18px rgba(90, 200, 220, .5); z-index: 2;
+  }
+  #hint.gone { opacity: 0; }
+
+  .ui { position: fixed; top: 12px; right: 12px; display: flex; gap: 7px; z-index: 3; }
+  .ui button, .ui .home {
+    width: 38px; height: 38px; padding: 0; border-radius: 50%; flex: none;
+    border: 1px solid rgba(180, 230, 240, .18); background: rgba(6, 26, 36, .45);
+    color: rgba(200, 238, 245, .8); display: grid; place-items: center; cursor: pointer;
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    transition: background .2s, color .2s, border-color .2s, transform .15s, opacity .2s;
+    opacity: .68; text-decoration: none; touch-action: manipulation;
+  }
+  .ui button:hover, .ui button:focus-visible, .ui .home:hover, .ui .home:focus-visible {
+    opacity: 1; background: rgba(12, 46, 62, .75); color: #eaffff; outline: none;
+    border-color: rgba(180, 230, 240, .4); transform: translateY(-1px);
+  }
+  .ui button.on { opacity: .95; color: #fff3d6; border-color: rgba(255, 220, 150, .45); background: rgba(34, 58, 66, .7); }
+  body.zen .ui > * { opacity: 0; pointer-events: none; }
+  body.zen .ui > #btnZen { opacity: .45; pointer-events: auto; }
+  body.zen #stats, body.zen #hint { opacity: 0; }
+  body.photo .ui > * { opacity: 0; pointer-events: none; }
+  body.photo .ui > #btnPhoto { opacity: .35; pointer-events: auto; }
+  body.photo #stats, body.photo #hint { opacity: 0; }
+  body.watch .ui, body.watch #stats, body.watch #hint { opacity: 0; pointer-events: none; }
+  body.watch #toast { opacity: 0; }
+  body.watch canvas { cursor: default; }
+  @media (max-width: 600px) {
+    .ui { gap: 5px; right: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 16px); }
+    .ui button, .ui .home { width: 32px; height: 32px; }
+    #hint { white-space: normal; max-width: 92vw; font-size: 10px; letter-spacing: .14em; line-height: 1.7; }
+  }
+  @media (pointer: coarse) {
+    .ui button, .ui .home { width: 40px; height: 40px; }
+  }
+  .ui button svg, .ui .home svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+  #stats {
+    position: fixed; left: 14px; bottom: 12px; z-index: 2; pointer-events: none;
+    font: 500 11px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: .16em; text-transform: uppercase; color: rgba(160, 215, 228, .6);
+    text-shadow: 0 0 10px rgba(4, 18, 26, .8); font-variant-numeric: tabular-nums;
+    transition: opacity .4s ease;
+  }
+
+  #toast {
+    position: fixed; top: 16px; left: 50%; transform: translate(-50%, -12px);
+    background: rgba(8, 30, 42, .86); border: 1px solid rgba(170, 220, 235, .25);
+    color: #d9f3f8; font: 500 12px/1.2 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: .05em; padding: 9px 14px; border-radius: 999px; opacity: 0;
+    pointer-events: none; transition: opacity .3s, transform .3s; z-index: 4; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  #help, #nameDlg, #ponds, #firstGuide {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    background: rgba(2, 10, 16, .5); padding: 16px;
+  }
+  #help, #nameDlg, #ponds { z-index: 5; }
+  #firstGuide { z-index: 7; }
+  #help[hidden], #nameDlg[hidden], #ponds[hidden], #firstGuide[hidden] { display: none; }
+  #firstGuide .tips { margin: 8px 0 14px; padding: 0; list-style: none; }
+  #firstGuide .tips li { display: block; padding: 6px 0; border-bottom: 1px solid rgba(170, 220, 235, .09); color: rgba(216, 243, 248, .92); }
+  #firstGuide .dlg-btn { width: 100%; }
+  .help-card {
+    position: relative; width: min(440px, 92vw); max-height: 84vh; overflow: auto;
+    background: rgba(8, 30, 42, .95); border: 1px solid rgba(170, 220, 235, .28);
+    border-radius: 16px; padding: 20px 22px 18px; color: #d9f3f8;
+    font: 500 13px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+  }
+  .help-card h2 { margin: 0 0 6px; font-size: 14px; letter-spacing: .2em; text-transform: uppercase; color: #eaffff; }
+  .help-card h3 { margin: 16px 0 6px; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: rgba(160, 215, 228, .75); }
+  .help-card ul { margin: 0; padding: 0; list-style: none; }
+  .help-card li { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; border-bottom: 1px solid rgba(170, 220, 235, .09); }
+  .help-card li span:first-child { color: rgba(190, 232, 240, .72); }
+  .help-card li span:last-child { text-align: right; }
+  #helpClose, #nameClose, #pondsClose {
+    position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; padding: 0;
+    border-radius: 50%; border: 1px solid rgba(180, 230, 240, .22); background: rgba(6, 26, 36, .5);
+    color: rgba(200, 238, 245, .85); font-size: 18px; line-height: 1; cursor: pointer;
+  }
+  #helpClose:hover, #helpClose:focus-visible, #nameClose:hover, #nameClose:focus-visible, #pondsClose:hover, #pondsClose:focus-visible { background: rgba(12, 46, 62, .8); color: #fff; outline: none; }
+  .dlg-note { margin: 2px 0 12px; color: rgba(190, 232, 240, .72); font-size: 12px; }
+  #nameInput {
+    width: 100%; box-sizing: border-box; padding: 9px 11px; border-radius: 9px;
+    border: 1px solid rgba(170, 220, 235, .3); background: rgba(4, 20, 28, .8); color: #eaffff;
+    font: 500 14px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; outline: none;
+  }
+  #nameInput:focus { border-color: rgba(180, 230, 240, .65); }
+  .dlg-row { display: flex; gap: 8px; margin-top: 10px; }
+  .dlg-btn {
+    flex: 1; padding: 9px 10px; border-radius: 9px; border: 1px solid rgba(180, 230, 240, .22);
+    background: rgba(10, 40, 54, .7); color: #d9f3f8; cursor: pointer;
+    font: 600 12px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .dlg-btn:hover, .dlg-btn:focus-visible { background: rgba(16, 58, 76, .9); outline: none; }
+  .dlg-btn:disabled { opacity: .5; cursor: default; }
+  .mix label { display: flex; align-items: center; gap: 12px; padding: 5px 0; color: rgba(190, 232, 240, .72); }
+  .mix label span { width: 64px; }
+  .mix input[type=range] { flex: 1; accent-color: #8fe0e8; height: 18px; }
+  .mix-note { margin: 6px 0 0; font-size: 11px; color: rgba(160, 215, 228, .6); }
+  .pond-row { align-items: center; gap: 10px; }
+  .pond-row .pond-name { color: #eaffff; min-width: 54px; }
+  .pond-row .pond-meta { flex: 1; font-size: 12px; color: rgba(190, 232, 240, .72); }
+  .pond-row .dlg-btn { flex: none; padding: 6px 11px; }
+  .help-card, #nameInput, #rippleInput { -webkit-user-select: text; user-select: text; }
+  .help-card .dlg-btn { touch-action: manipulation; }
+  #rippleInput {
+    flex: 1; width: auto; padding: 8px 10px; border-radius: 9px;
+    border: 1px solid rgba(170, 220, 235, .3); background: rgba(4, 20, 28, .8); color: #eaffff;
+    font: 500 13px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; outline: none;
+  }
+  .pc-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(170, 220, 235, .09); }
+  .pc-row img { width: 76px; height: 48px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(170, 220, 235, .2); flex: none; }
+  .pc-row .pc-cap { flex: 1; font-size: 12px; color: rgba(190, 232, 240, .78); }
+  .pc-row .dlg-btn, #rippleList .dlg-btn { flex: none; padding: 5px 9px; font-size: 11px; }
+  #watchFade { position: fixed; inset: 0; background: #020a10; opacity: 0; pointer-events: none; transition: opacity 1.2s linear; z-index: 6; }
+  #watchFade.on { opacity: .97; transition: opacity 6s linear; }
+</style>
+</head>
+<body>
+<canvas id="pond" aria-label="A pond with koi fish. Move the pointer to stir the water, click for a pebble, shift-click to feed."></canvas>
+<div id="hint">move to stir &middot; click for a pebble &middot; shift+click to feed</div>
+<div class="ui" role="toolbar" aria-label="Pond controls" id="ui"><a class="home" id="btnHome" href="index.html" title="After Dark home" aria-label="After Dark home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/></svg></a></div>
+<div id="stats"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="watchFade" aria-hidden="true"></div>
+<div id="firstGuide" hidden>
+  <div class="help-card" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <h2 id="guideTitle">Welcome to Night Pond</h2>
+    <ul class="tips">
+      <li>Tap the water to drop a pebble. Move the pointer to stir it.</li>
+      <li>Use Feed, or Shift+click, to give the koi food.</li>
+      <li>Double-tap a koi to give it a name.</li>
+      <li>Press H any time for the help and the pond log.</li>
+    </ul>
+    <button id="guideOk" class="dlg-btn" type="button">Got it</button>
+  </div>
+</div>
+<div id="help" hidden>
+  <div class="help-card" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <button id="helpClose" type="button" aria-label="Close help">&times;</button>
+    <h2 id="helpTitle">Night Pond</h2>
+    <h3>Controls</h3>
+    <ul>
+      <li><span>Stir the water</span><span>Move the pointer</span></li>
+      <li><span>Drop a pebble</span><span>Click or tap</span></li>
+      <li><span>Drop a pebble with the keys</span><span>Space</span></li>
+      <li><span>Drop food</span><span>Shift+click or the Feed button</span></li>
+      <li><span>Poke a koi or the frog</span><span>Click it</span></li>
+      <li><span>Food at the pointer</span><span>F</span></li>
+      <li><span>Sound on or off</span><span>M</span></li>
+      <li><span>Gentle graphics</span><span>L</span></li>
+      <li><span>Zen mode (hide the buttons)</span><span>Z</span></li>
+      <li><span>Name a koi</span><span>Double-click it</span></li>
+      <li><span>Photo mode (hide the buttons)</span><span>P</span></li>
+      <li><span>Time: normal, fast, pause</span><span>T</span></li>
+      <li><span>Light a lantern</span><span>Click a lantern</span></li>
+      <li><span>Pet the cat</span><span>Click the cat at night</span></li>
+      <li><span>Make a wish</span><span>Click a falling star</span></li>
+      <li><span>Tea house lamp</span><span>Click its window</span></li>
+      <li><span>Open this help</span><span>H</span></li>
+      <li><span>Just watch (hide the buttons)</span><span>W</span></li>
+      <li><span>Go back to After Dark</span><span>Home button</span></li>
+    </ul>
+    <h3>Sky tonight</h3>
+    <ul>
+      <li><span>Moon</span><span id="skyMoon">-</span></li>
+      <li><span>Sun</span><span id="skySun">-</span></li>
+      <li><span>Meteor shower</span><span id="skyShower">-</span></li>
+      <li><span>Nights visited</span><span id="skyNights">-</span></li>
+    </ul>
+    <h3>Sound volume</h3>
+    <div class="mix">
+      <label><span>Volume</span><input id="mixVol" type="range" min="0" max="100" step="1" aria-label="Volume shared by all pages"></label>
+      <label><span>Water</span><input id="mixWater" type="range" min="0" max="100" step="1" aria-label="Water volume"></label>
+      <label><span>Crickets</span><input id="mixCrickets" type="range" min="0" max="100" step="1" aria-label="Cricket volume"></label>
+      <label><span>Frog</span><input id="mixFrog" type="range" min="0" max="100" step="1" aria-label="Frog volume"></label>
+      <label><span>Wind</span><input id="mixWind" type="range" min="0" max="100" step="1" aria-label="Wind volume"></label>
+    </div>
+    <p class="mix-note">Thunder plays by itself in heavy rain when sound is on.</p>
+    <h3>Leave a ripple</h3>
+    <p class="mix-note">A short note floats on the water. It stays in this browser only and is not sent anywhere.</p>
+    <div class="dlg-row"><input id="rippleInput" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="A short note" aria-label="A short note for the water"><button id="rippleBtn" class="dlg-btn" type="button">Leave it</button></div>
+    <ul id="rippleList"></ul>
+    <h3>Koi family</h3>
+    <ul id="familyList"></ul>
+    <h3>Postcards</h3>
+    <p class="mix-note">The picture button saves a picture. Each one also lands here in this browser. On a phone, Share sends it to another app.</p>
+    <ul id="pcList"></ul>
+    <h3>Pond log</h3>
+    <ul id="logList"></ul>
+  </div>
+</div>
+<div id="ponds" hidden>
+  <div class="help-card" role="dialog" aria-modal="true" aria-labelledby="pondsTitle">
+    <button id="pondsClose" type="button" aria-label="Close ponds">&times;</button>
+    <h2 id="pondsTitle">Ponds</h2>
+    <p class="dlg-note">Each pond keeps its own koi, pebbles and log.</p>
+    <ul id="pondList"></ul>
+  </div>
+</div>
+<div id="nameDlg" hidden>
+  <div class="help-card" role="dialog" aria-modal="true" aria-labelledby="nameTitle">
+    <button id="nameClose" type="button" aria-label="Close name box">&times;</button>
+    <h2 id="nameTitle">Name this koi</h2>
+    <p class="dlg-note" id="nameNote">The name stays in this pond.</p>
+    <input id="nameInput" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Koi name">
+    <div class="dlg-row">
+      <button id="nameSave" class="dlg-btn" type="button">Save name</button>
+      <button id="nameClear" class="dlg-btn" type="button">Clear name</button>
+    </div>
+  </div>
+</div>
+<script src="visitor.js"></script>
+<script>
+(() => {
+  'use strict';
+  const cvs = document.getElementById('pond');
+  const ctx = cvs.getContext('2d');
+  const hint = document.getElementById('hint');
+  const statsEl = document.getElementById('stats');
+  const uiEl = document.getElementById('ui');
+  const watchFade = document.getElementById('watchFade');
+  const clockStr = AfterDark.clockStr;
+  const toast = AfterDark.toast;
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const mixRgb = (a, b, k) => [Math.round(lerp(a[0], b[0], k)), Math.round(lerp(a[1], b[1], k)), Math.round(lerp(a[2], b[2], k))];
+  const rgba = (c, a) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
+  // mix a hex colour toward white (for koi colours in daylight)
+  function tint(hex, k) {
+    const n = parseInt(hex.slice(1), 16);
+    const ch = (s) => Math.round(((n >> s) & 255) + (255 - ((n >> s) & 255)) * k);
+    return '#' + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
+  }
+
+  // ---------- seeded random (so shared links rebuild the same pond) ----------
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  let rng = Math.random;
+  const R = (a, b) => a + rng() * (b - a);
+
+  // ---------- saved state (three pond slots) ----------
+  const OLD_KEY = 'nightpond.v1', SLOTS_KEY = 'nightpond.slots.v1', SLOT_COUNT = 3;
+  let slots = null, active = 0;
+  function readJson(key) {
+    try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
+  }
+  function loadSlots() {
+    const raw = readJson(SLOTS_KEY);
+    if (raw && Array.isArray(raw.list) && raw.list.length === SLOT_COUNT) {
+      slots = raw.list;
+      active = clamp(raw.active | 0, 0, SLOT_COUNT - 1);
+      return;
+    }
+    // no slots yet: move the old single save into pond 1
+    slots = [readJson(OLD_KEY) || {}, {}, {}];
+    active = 0;
+  }
+  function persistSlots() {
+    try { localStorage.setItem(SLOTS_KEY, JSON.stringify({ active, list: slots })); } catch (e) { /* private mode, ignore */ }
+  }
+  function saveStore() {
+    const s = slots[active];
+    s.seed = seed; s.hourOffset = hourOffset; s.pebbles = pebbles; s.fed = fed;
+    s.sound = soundOn; s.rain = rainMode; s.lite = lite; s.log = logEntries;
+    s.names = koiNames; s.badges = badges; s.mix = mix; s.garden = gardenState;
+    s.koiBorn = koiBorn; s.family = family; s.notes = notes;
+    persistSlots();
+  }
+
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  loadSlots();
+  const store = slots[active];
+  const nowD = new Date();
+  const localHour0 = nowD.getHours() + nowD.getMinutes() / 60;
+
+  const hSeed = parseInt(hash.get('s') || '', 10);
+  const hHour = parseFloat(hash.get('t') || '');
+  const hPebbles = parseInt(hash.get('p') || '', 10);
+  const hFed = parseInt(hash.get('f') || '', 10);
+  const hRain = hash.get('r');
+
+  const fewCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 2;
+  const autoLite = AfterDark.reduceMotion() || fewCores;
+
+  let seed = Number.isFinite(hSeed) ? hSeed : (Number.isFinite(store.seed) ? store.seed : Math.floor(Math.random() * 1e9));
+  let hourOffset = Number.isFinite(hHour) ? hHour - localHour0 : (Number.isFinite(store.hourOffset) ? store.hourOffset : 0);
+  let pebbles = Number.isFinite(hPebbles) ? Math.max(0, hPebbles) : (Number.isFinite(store.pebbles) ? store.pebbles : 0);
+  let fed = Number.isFinite(hFed) ? Math.max(0, hFed) : (Number.isFinite(store.fed) ? store.fed : 0);
+  let logEntries = Array.isArray(store.log) ? store.log.slice(-12) : [];
+  const sound0 = AfterDark.soundPref();
+  let soundOn = sound0.on;
+  let vol = sound0.vol;
+  let rainMode = (hRain === 'off' || hRain === 'on' || hRain === 'live') ? hRain : (store.rain === 'on' || store.rain === 'live' ? store.rain : 'off');
+  let lite = typeof store.lite === 'boolean' ? store.lite : autoLite;
+  let koiNames = Array.isArray(store.names) ? store.names.slice(0, 12).map((n) => (typeof n === 'string' ? n : '')) : [];
+  let badges = Array.isArray(store.badges) ? store.badges.filter((b) => typeof b === 'string') : [];
+  const mix = { water: 0.7, crickets: 0.8, frog: 0.8, wind: 0.6 };
+  if (store.mix && typeof store.mix === 'object') {
+    for (const k of ['water', 'crickets', 'frog', 'wind']) if (typeof store.mix[k] === 'number') mix[k] = clamp(store.mix[k], 0, 1);
+  }
+  const gardenState = { lantern: false, lamp: true, lit: [false, false, false, false, false, false] };
+  if (store.garden && typeof store.garden === 'object') {
+    gardenState.lantern = store.garden.lantern === true;
+    gardenState.lamp = store.garden.lamp !== false;
+    if (Array.isArray(store.garden.lit)) for (let i = 0; i < 6; i++) gardenState.lit[i] = store.garden.lit[i] === true;
+  }
+  let koiBorn = Array.isArray(store.koiBorn) ? store.koiBorn.slice(0, 12).map((n) => (typeof n === 'number' ? n : 0)) : [];
+  let family = Array.isArray(store.family) ? store.family.filter((f) => f && typeof f.name === 'string').slice(-8) : [];
+  let notes = Array.isArray(store.notes) ? store.notes.filter((n) => n && typeof n.text === 'string').slice(-3) : [];
+  rng = mulberry32(seed);
+  saveStore();
+
+  // ---------- state ----------
+  let W = 0, H = 0, DPR = 1;
+  let t = 0;                 // seconds since load (also drives pond time and animation)
+  let rafId = 0, running = false, lastNow = 0;
+  let pal = null;            // current colour palette
+  let pondNow = localHour0 + hourOffset; // pond clock in hours, moves with the time speed
+  let hourNow = localHour0;
+  let restNow = 1;
+  let cycleRate = 1;         // 1 = normal, 12 = fast, 0 = paused
+
+  const pointer = { x: 0, y: 0, px: 0, py: 0, active: false };
+  const ripples = [];
+  const drops = [];
+  const food = [];
+  const fireflies = [];
+  const petals = [];
+  const birds = [];
+  const seasonBits = [];
+  const pads = [];
+  const fish = [];
+  const rainDrops = [];
+  let rainI = 0;             // 0..1 rain strength (eased)
+  let nightSky = 1;          // 0..1 night from the clock only (rain does not change it)
+  let rainLiveOn = false;    // live weather says: rain now
+  let lastStir = 0;
+  let statsTimer = 0;
+  let windNow = 0.5;         // 0..1 wind strength (eased)
+  let moonCover = 0;         // 0..1 how much a cloud hides the moon
+
+  // ---------- garden layout (bank, lanterns, bench, tea house, rock) ----------
+  const layout = { smallX: [] };
+  function computeLayout() {
+    layout.bankH = clamp(Math.round(H * 0.125), 64, 96);
+    layout.bankY = H - layout.bankH;
+    layout.benchX = clamp(Math.round(W * 0.155), 70, 230);
+    layout.benchY = H - 14;
+    layout.bigLX = W - 64;
+    layout.bigLY = H - 8;
+    layout.smallY = H - 8;
+    for (let i = 0; i < 6; i++) layout.smallX[i] = W * (0.36 + i * 0.052);
+    layout.houseX = W - 128;
+    layout.houseY = 92;
+    layout.rockX = clamp(Math.round(W * 0.1), 58, 130);
+    layout.rockY = Math.round(H * 0.6);
+  }
+
+  // ---------- palette: the pond follows the local clock ----------
+  const KEYS = [
+    { h: 0,    c0: [13, 60, 78],   c1: [8, 42, 58],    c2: [3, 16, 24],    ca: [120, 220, 240], fire: 1,    glow: 1 },
+    { h: 4.6,  c0: [10, 48, 66],   c1: [6, 33, 48],    c2: [2, 12, 20],    ca: [110, 200, 230], fire: 0.95, glow: 0.9 },
+    { h: 6.4,  c0: [96, 82, 112],  c1: [58, 58, 88],   c2: [22, 26, 46],   ca: [255, 190, 170], fire: 0.25, glow: 0.55 },
+    { h: 9,    c0: [70, 156, 170], c1: [40, 106, 126], c2: [12, 46, 60],   ca: [225, 255, 248], fire: 0,    glow: 0.18 },
+    { h: 13,   c0: [92, 182, 188], c1: [50, 130, 142], c2: [14, 58, 72],   ca: [255, 255, 236], fire: 0,    glow: 0.1 },
+    { h: 17.2, c0: [72, 154, 162], c1: [40, 106, 122], c2: [12, 46, 60],   ca: [255, 246, 220], fire: 0,    glow: 0.18 },
+    { h: 19,   c0: [154, 98, 96],  c1: [88, 62, 88],   c2: [26, 24, 46],   ca: [255, 176, 122], fire: 0.4,  glow: 0.6 },
+    { h: 20.6, c0: [13, 60, 78],   c1: [8, 42, 58],    c2: [3, 16, 24],    ca: [120, 220, 240], fire: 1,    glow: 1 },
+    { h: 24,   c0: [13, 60, 78],   c1: [8, 42, 58],    c2: [3, 16, 24],    ca: [120, 220, 240], fire: 1,    glow: 1 },
+  ];
+
+  function pondHour() {
+    return ((pondNow % 24) + 24) % 24; // one real second = one pond minute at normal speed
+  }
+  function restFactor(h) {
+    if (h < 5) return 0.5;
+    if (h < 7) return 0.5 + 0.5 * ((h - 5) / 2);
+    if (h < 22) return 1;
+    return 1 - 0.5 * ((h - 22) / 2);
+  }
+  function paletteAt(h) {
+    let a = KEYS[0], b = KEYS[KEYS.length - 1];
+    for (let i = 0; i < KEYS.length - 1; i++) {
+      if (h >= KEYS[i].h && h <= KEYS[i + 1].h) { a = KEYS[i]; b = KEYS[i + 1]; break; }
+    }
+    const k = b.h === a.h ? 0 : (h - a.h) / (b.h - a.h);
+    return {
+      c0: mixRgb(a.c0, b.c0, k), c1: mixRgb(a.c1, b.c1, k), c2: mixRgb(a.c2, b.c2, k),
+      ca: mixRgb(a.ca, b.ca, k), fire: lerp(a.fire, b.fire, k), glow: lerp(a.glow, b.glow, k),
+    };
+  }
+
+  // ---------- seasons (follow the real month) ----------
+  const season = AfterDark.season(new Date());
+  const MOON = AfterDark.moonPhase(new Date());
+  const SHOWER = AfterDark.showerTonight(new Date());
+  let SUN = AfterDark.sunTimes(new Date());
+  let wxNow = AfterDark.weather();
+  function refreshSun() { SUN = AfterDark.sunTimes(new Date()); }
+  function isIcy() { return season === 'winter' || !!(wxNow && (wxNow.snow || (typeof wxNow.cold === 'number' && wxNow.cold <= 0))); }
+  let icy = isIcy();
+  // map the real clock hour onto the pond's fixed palette hours at the real sunrise and sunset
+  function skyHourOf(h) {
+    if (!SUN.real) return h;
+    const len = SUN.set - SUN.rise;
+    if (len < 1) return h;
+    if (h >= SUN.rise && h <= SUN.set) return 5.5 + ((h - SUN.rise) / len) * 13.5;
+    const nh = h > SUN.set ? h - SUN.set : h + 24 - SUN.set;
+    return (19 + (nh / (24 - len)) * 10.5) % 24;
+  }
+  function pondPal() { return paletteAt(skyHourOf(hourNow)); }
+  const COARSE = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+  const HIT = COARSE ? 1.35 : 1;
+  let idleT = 0, lampOutNight = '', showerTold = false;
+
+  // ---------- sound (off by default, made with Web Audio) ----------
+  const audio = {
+    ac: null, master: null, rain: null, water: null, wind: null, on: false, chirpIn: 2.5, thunderIn: 5,
+    ensure() {
+      if (this.ac) return true;
+      const base = AfterDark.audioBase();
+      if (!base) return false;
+      const ac = base.ac; this.ac = ac; this.master = base.master;
+
+      // low brown-noise "water" bed
+      const s1 = ac.createBufferSource(); s1.buffer = AfterDark.noiseBuffer(ac, 4, true); s1.loop = true;
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 460; lp.Q.value = 0.3;
+      const ag = ac.createGain(); ag.gain.value = 0.42 * mix.water;
+      s1.connect(lp); lp.connect(ag); ag.connect(this.master); s1.start(); this.water = ag;
+
+      // white-noise "rain" hiss
+      const s2 = ac.createBufferSource(); s2.buffer = AfterDark.noiseBuffer(ac, 2, false); s2.loop = true;
+      const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3000; bp.Q.value = 0.35;
+      const rg = ac.createGain(); rg.gain.value = 0;
+      s2.connect(bp); bp.connect(rg); rg.connect(this.master); s2.start(); this.rain = rg;
+
+      // soft wind bed (gain set in tick)
+      const s3 = ac.createBufferSource(); s3.buffer = AfterDark.noiseBuffer(ac, 3, false); s3.loop = true;
+      const wf = ac.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 480; wf.Q.value = 0.5;
+      const wg = ac.createGain(); wg.gain.value = 0;
+      s3.connect(wf); wf.connect(wg); wg.connect(this.master); s3.start(); this.wind = wg;
+      return true;
+    },
+    enable() {
+      if (!this.ensure()) return false;
+      if (this.ac.state === 'suspended') this.ac.resume();
+      this.on = true;
+      this.master.gain.setTargetAtTime(0.85 * vol, this.ac.currentTime, 0.25);
+      return true;
+    },
+    disable() {
+      this.on = false;
+      if (this.ac) this.master.gain.setTargetAtTime(0.0001, this.ac.currentTime, 0.15);
+    },
+    bus(pan) {
+      const ac = this.ac;
+      if (ac.createStereoPanner) {
+        const p = ac.createStereoPanner();
+        p.pan.value = clamp(pan, -1, 1);
+        p.connect(this.master);
+        return p;
+      }
+      return this.master;
+    },
+    tone(f0, f1, dur, gain, pan = 0, type = 'sine', delay = 0) {
+      if (!this.on || !this.ac) return;
+      const ac = this.ac, t0 = ac.currentTime + delay;
+      const o = ac.createOscillator(); o.type = type;
+      o.frequency.setValueAtTime(f0, t0);
+      o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t0 + dur);
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(gain, t0 + Math.min(0.012, dur * 0.4));
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(this.bus(pan));
+      o.start(t0); o.stop(t0 + dur + 0.05);
+    },
+    plink(x) {
+      const pan = x / W * 2 - 1;
+      this.tone(830 + rand(-70, 70), 250, 0.3, 0.18, pan);
+      this.tone(1400, 700, 0.1, 0.045, pan, 'sine', 0.01);
+    },
+    stir(x) {
+      this.tone(1450, 2050, 0.07, 0.028, x / W * 2 - 1);
+    },
+    plop(x) {
+      this.tone(320, 520, 0.14, 0.06, x / W * 2 - 1);
+    },
+    eat(x) {
+      const pan = x / W * 2 - 1;
+      this.tone(920, 1500, 0.09, 0.055, pan);
+      this.tone(1500, 1900, 0.06, 0.03, pan, 'sine', 0.07);
+    },
+    chirp(pan) {
+      const g = 0.018 * mix.crickets;
+      for (let i = 0; i < 3; i++) this.tone(4200 + rand(-120, 120), 4000, 0.035, g, pan, 'sine', i * 0.062);
+    },
+    croak(x) {
+      const pan = x / W * 2 - 1;
+      this.tone(190, 140, 0.14, 0.05 * mix.frog, pan, 'sawtooth');
+      this.tone(170, 120, 0.18, 0.04 * mix.frog, pan, 'sawtooth', 0.17);
+    },
+    thunder(pan) {
+      this.tone(68, 34, 1.7, 0.3, pan, 'sine');
+      this.tone(110, 48, 0.7, 0.12, pan, 'triangle', 0.08);
+    },
+    chime(pan) {
+      const notes = [1568, 1760, 2093, 2349, 2637, 3136];
+      const n = 2 + Math.floor(rand(0, 3));
+      for (let i = 0; i < n; i++) {
+        const f = notes[Math.floor(rand(0, notes.length))];
+        const g = 0.03 * mix.wind;
+        const d = i * rand(0.04, 0.16);
+        this.tone(f, f * 0.997, rand(0.8, 1.4), g, pan, 'sine', d);
+        this.tone(f * 2.76, f * 2.72, rand(0.3, 0.6), g * 0.25, pan, 'sine', d);
+      }
+    },
+    wish(pan) {
+      this.tone(1318, 1760, 0.35, 0.05, pan);
+      this.tone(1760, 2637, 0.4, 0.035, pan, 'sine', 0.09);
+    },
+    purr(pan) {
+      this.tone(54, 44, 1.1, 0.12, pan, 'sine');
+      this.tone(108, 86, 1.0, 0.04, pan, 'triangle', 0.05);
+    },
+    spark(pan) {
+      this.tone(1200, 1650, 0.12, 0.035, pan);
+    },
+    setMix() {
+      if (!this.ac || !this.water) return;
+      this.water.gain.setTargetAtTime(mix.water * 0.42, this.ac.currentTime, 0.08);
+    },
+    setVolume() {
+      if (this.ac && this.on) this.master.gain.setTargetAtTime(0.85 * vol, this.ac.currentTime, 0.1);
+    },
+    tick(dt, night, rain, wind) {
+      if (!this.on || !this.ac) return;
+      if (this.rain) this.rain.gain.setTargetAtTime(rain * 0.3, this.ac.currentTime, 0.4);
+      if (this.wind) this.wind.gain.setTargetAtTime(0.05 * mix.wind * (0.35 + 0.65 * wind), this.ac.currentTime, 0.3);
+      this.chirpIn -= dt;
+      if (this.chirpIn <= 0) {
+        this.chirpIn = rand(1.2, 3.8);
+        if (night > 0.4 && rain < 0.5) this.chirp(rand(-0.75, 0.75));
+      }
+      // thunder rumbles now and then in heavy rain
+      if (rain >= 0.75) {
+        this.thunderIn -= dt;
+        if (this.thunderIn <= 0) {
+          this.thunderIn = rand(7, 16);
+          this.thunder(rand(-0.6, 0.6));
+        }
+      } else if (this.thunderIn > 5) this.thunderIn = rand(2, 5);
+    },
+  };
+  let audioReady = false;
+  function activateAudio() {
+    if (!soundOn) return;
+    if (!audioReady) audioReady = audio.enable();
+    else if (audio.ac && audio.ac.state === 'suspended') {
+      const p = audio.ac.resume();
+      if (p && p.catch) p.catch(() => {});
+    }
+  }
+
+  // ---------- badges (each shows in the log once) ----------
+  const BADGES = {
+    pebble: 'First pebble', meal: 'First meal', rain: 'Rain dancer',
+    moon: 'Moon watcher', frog: 'Frog friend', bird: 'Bird watcher', koi12: 'Koi keeper',
+    cat: 'Cat friend', wish: 'Star wisher', garden: 'Garden lit',
+  };
+  function award(id) {
+    if (badges.includes(id)) return;
+    badges.push(id);
+    addLog('Badge: ' + BADGES[id]);
+    toast('Badge earned: ' + BADGES[id]);
+  }
+
+  // ---------- pond log ----------
+  function addLog(text) {
+    if (logEntries.some((e) => e.text === text)) return;
+    logEntries.push({ t: clockStr(pondHour()), text });
+    if (logEntries.length > 12) logEntries = logEntries.slice(-12);
+    saveStore();
+    renderLog();
+  }
+  function renderLog() {
+    const el = document.getElementById('logList');
+    el.textContent = '';
+    const show = logEntries.slice().reverse();
+    if (!show.length) {
+      const li = document.createElement('li');
+      const s = document.createElement('span'); s.textContent = 'Nothing yet. Drop a pebble or feed the fish.';
+      li.appendChild(s); el.appendChild(li);
+      return;
+    }
+    for (const e of show) {
+      const li = document.createElement('li');
+      const a = document.createElement('span'); a.textContent = e.text;
+      const b = document.createElement('span'); b.textContent = e.t;
+      li.appendChild(a); li.appendChild(b); el.appendChild(li);
+    }
+  }
+  function checkMilestones() {
+    if (pebbles >= 1) award('pebble');
+    if (fed >= 1) award('meal');
+    if (fed >= 10) addLog('The koi have eaten 10 pellets');
+    if (fed >= 24) addLog('The koi have eaten 24 pellets');
+  }
+
+  // ---------- layout ----------
+  function resize() {
+    DPR = lite ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    cvs.width = Math.round(W * DPR); cvs.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    computeLayout();
+    for (const f of fish) { f.x = clamp(f.x, 40, Math.max(40, W - 40)); f.y = clamp(f.y, 40, Math.max(40, H - layout.bankY - 40)); }
+    for (const p of pads) {
+      p.x = clamp(p.x, p.r + 6, Math.max(p.r + 6, W - p.r - 6));
+      p.y = clamp(p.y, p.r + 6, Math.max(p.r + 6, layout.bankY - p.r - 10));
+    }
+    makeStars();
+    makeBankBits();
+  }
+
+  function angleDiff(a, b) {
+    let d = (b - a) % (Math.PI * 2);
+    if (d > Math.PI) d -= Math.PI * 2;
+    if (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+  function turnToward(from, to, amt) {
+    return from + angleDiff(from, to) * clamp(amt, 0, 1);
+  }
+
+  // ---------- koi ----------
+  const KOI_TYPES = [
+    { body: '#ff8a3d', belly: '#ffd9a8', patch: '#fff4e6', glow: '255,150,80' },   // kohaku
+    { body: '#f4f1ea', belly: '#ffffff', patch: '#e8452c', glow: '255,225,200' },   // shiro + red
+    { body: '#ffb02e', belly: '#ffe29a', patch: '#ff7a1a', glow: '255,190,90' },    // gold
+    { body: '#e34b2f', belly: '#ff9a78', patch: '#2b2b33', glow: '255,110,80' },    // sanke
+    { body: '#25313a', belly: '#3c4a55', patch: '#ff8a3d', glow: '120,170,200' },   // asagi-like
+  ];
+  let growth = 1;
+  const KOI_START = 5, KOI_STEP = 12, KOI_MAX = 12;
+  function koiTarget() { return Math.min(KOI_MAX, KOI_START + Math.floor(fed / KOI_STEP)); }
+
+  function makeKoi(i) {
+    const type = KOI_TYPES[i % KOI_TYPES.length];
+    const a = R(0, Math.PI * 2);
+    return {
+      x: R(W * 0.15, W * 0.85), y: R(H * 0.15, H * 0.85),
+      angle: a, targetAngle: a, baseSpeed: R(18, 34),
+      baseSize: R(16, 27), size: 20,
+      phase: R(0, 10), wag: R(5, 8), wagPhase: 0,
+      type, patches: Array.from({ length: 3 }, () => ({ u: R(0.12, 0.78), v: R(-0.55, 0.55), r: R(0.16, 0.34) })),
+      startle: 0, excite: 0, turnTimer: R(0, 4), name: '', meals: 0, born: Date.now(),
+    };
+  }
+
+  // koi grow a little as they age, up to 21 days
+  function ageScale(born) {
+    const days = Math.max(0, (Date.now() - born) / 86400000);
+    return 1 + Math.min(1, days / 21) * 0.22;
+  }
+  function applyGrowth() {
+    growth = Math.min(1.75, 1 + fed * 0.012);
+    for (const f of fish) f.size = f.baseSize * growth * ageScale(f.born);
+  }
+
+  // one point on the fish spine, in fish-local space (head at +x)
+  function spine(f, u) {
+    const s = f.size;
+    const nose = s * 1.15, tail = -s * 0.85;
+    const x = nose + (tail - nose) * u;
+    const y = Math.sin(f.wagPhase - u * 3.4) * s * 0.26 * Math.pow(u, 1.7);
+    const w = s * 0.56 * Math.pow(Math.max(0, Math.sin(Math.PI * (0.09 + 0.91 * u))), 0.6) * (1 - 0.25 * u);
+    return { x, y, w };
+  }
+
+  function updateKoi(f, dt) {
+    f.wagPhase = t * f.wag + f.phase;
+
+    // with a heron here, hide under the nearest pad; else hunt for food, else wander
+    const hiding = heronHere();
+    let hidePad = null, hideD = 1e9;
+    if (hiding) {
+      for (const p of pads) {
+        const d = Math.hypot(p.x - f.x, p.y - f.y);
+        if (d < hideD) { hideD = d; hidePad = p; }
+      }
+    }
+    let targetFood = null, best = 460;
+    if (!hiding) {
+      for (const fd of food) {
+        const d = Math.hypot(fd.x - f.x, fd.y - f.y);
+        if (d < best) { best = d; targetFood = fd; }
+      }
+    }
+    if (hiding) {
+      f.excite = Math.max(0, f.excite - dt * 1.4);
+      if (hideD > 10) {
+        const ang = Math.atan2(hidePad.y - f.y, hidePad.x - f.x);
+        f.targetAngle = turnToward(f.targetAngle, ang, dt * 3);
+      }
+    } else if (targetFood) {
+      const ang = Math.atan2(targetFood.y - f.y, targetFood.x - f.x);
+      f.targetAngle = turnToward(f.targetAngle, ang, dt * 3.4);
+      f.excite = 1;
+    } else {
+      f.excite = Math.max(0, f.excite - dt * 1.4);
+      f.turnTimer -= dt;
+      if (f.turnTimer <= 0) {
+        f.turnTimer = rand(2.5, 7);
+        f.targetAngle += rand(-1.1, 1.1);
+      }
+    }
+
+    // soft walls
+    const m = 70;
+    if (f.x < m) f.targetAngle = rand(-0.5, 0.5);
+    if (f.x > W - m) f.targetAngle = Math.PI + rand(-0.5, 0.5);
+    if (f.y < m) f.targetAngle = Math.PI / 2 + rand(-0.5, 0.5);
+    const ymax = Math.max(m + 40, H - layout.bankY - 30);
+    if (f.y > ymax) f.targetAngle = -Math.PI / 2 + rand(-0.5, 0.5);
+
+    // ripples and pebbles scare them a little
+    let scare = 0;
+    for (const r of ripples) {
+      const d = Math.hypot(f.x - r.x, f.y - r.y);
+      if (d < r.radius + 90 && r.life > 0.35) {
+        const away = Math.atan2(f.y - r.y, f.x - r.x);
+        const push = (1 - d / (r.radius + 90)) * r.strength;
+        f.targetAngle = turnToward(f.targetAngle, away, push * 0.12);
+        scare = Math.max(scare, push * 26);
+      }
+    }
+    for (const d of drops) {
+      const dist = Math.hypot(f.x - d.x, f.y - d.y);
+      if (dist < 200) {
+        const away = Math.atan2(f.y - d.y, f.x - d.x);
+        f.targetAngle = turnToward(f.targetAngle, away, 0.045);
+        scare = Math.max(scare, 70 * (1 - dist / 200));
+      }
+    }
+    f.startle = Math.max(0, f.startle - dt * 1.4);
+    f.startle = Math.max(f.startle, scare / 70);
+
+    // heading and speed
+    f.angle += angleDiff(f.angle, f.targetAngle) * clamp(dt * 2.4, 0, 1);
+    let sp = f.baseSpeed * restNow * (icy ? 0.5 : 1) * (1 + f.startle * 2.2 + f.excite * 0.7) + Math.sin(t * 1.1 + f.phase) * 4;
+    if (hiding) sp *= hideD < hidePad.r * 0.5 ? 0.06 : 0.8;
+    f.x += Math.cos(f.angle) * sp * dt;
+    f.y += Math.sin(f.angle) * sp * dt;
+    f.y = Math.min(f.y, H - layout.bankY - 8);
+
+    // eat
+    if (targetFood && targetFood.life > 0) {
+      const d = Math.hypot(targetFood.x - f.x, targetFood.y - f.y);
+      if (d < f.size * 1.4 + 9) eatFood(targetFood, f);
+    }
+  }
+
+  function koiAt(x, y) {
+    let hit = null, best = 1e9;
+    for (const f of fish) {
+      const d = Math.hypot(f.x - x, f.y - y);
+      if (d < f.size * 1.7 && d < best) { best = d; hit = f; }
+    }
+    return hit;
+  }
+
+  // a click near a koi makes it dash away
+  function pokeKoi(x, y) {
+    const hit = koiAt(x, y);
+    if (!hit) return false;
+    hit.startle = 1;
+    hit.targetAngle = Math.atan2(hit.y - y, hit.x - x) + rand(-0.5, 0.5);
+    addRipple(hit.x, hit.y, 0.8, 90);
+    audio.plop(hit.x);
+    return true;
+  }
+
+  function drawKoi(f) {
+    const s = f.size;
+    const glow = lite ? 0 : pal.glow;
+    const day = 1 - nightSky;
+    const col = day > 0.05 ? {
+      body: tint(f.type.body, day * 0.24),
+      belly: tint(f.type.belly, day * 0.14),
+      patch: tint(f.type.patch, day * 0.14),
+      glow: f.type.glow,
+    } : f.type;
+
+    // shadow on the pond floor
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 8, 14, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(f.x + 6, f.y + 10, s * 1.15, s * 0.42, f.angle, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(f.angle);
+
+    const wigA = Math.sin(f.wagPhase - 3.4);
+    const finSwing = Math.sin(f.wagPhase * 0.8 + 1.3) * 0.35;
+
+    // glow
+    if (glow > 0.02) {
+      ctx.shadowColor = `rgba(${col.glow}, ${0.5 * glow})`;
+      ctx.shadowBlur = 20 * glow;
+    }
+
+    // tail fin (tail-local frame: +x points backward)
+    const tb = spine(f, 1), tp = spine(f, 0.72);
+    const tang = Math.atan2(tb.y - tp.y, tb.x - tp.x);
+    const wig = wigA * s * 0.12;
+    const fl = s * 0.86;
+    ctx.save();
+    ctx.translate(tb.x, tb.y);
+    ctx.rotate(tang);
+    ctx.fillStyle = col.body;
+    ctx.globalAlpha = 0.88;
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 0.07);
+    ctx.quadraticCurveTo(fl * 0.5, -s * 0.5 + wig, fl, -s * 0.58 + wig * 1.4);
+    ctx.quadraticCurveTo(fl * 0.62, -s * 0.1 + wig * 0.5, fl * 0.5, 0);
+    ctx.quadraticCurveTo(fl * 0.62, s * 0.1 + wig * 0.5, fl, s * 0.58 + wig * 1.4);
+    ctx.quadraticCurveTo(fl * 0.5, s * 0.5 + wig, 0, s * 0.07);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.globalAlpha = 1;
+
+    // body: polygon around the bending spine
+    const N = 16;
+    const S = [];
+    for (let i = 0; i <= N; i++) S.push(spine(f, i / N));
+    const body = new Path2D();
+    body.moveTo(S[0].x, S[0].y - S[0].w);
+    for (let i = 1; i <= N; i++) body.lineTo(S[i].x, S[i].y - S[i].w);
+    for (let i = N; i >= 0; i--) body.lineTo(S[i].x, S[i].y + S[i].w);
+    body.closePath();
+
+    const g = ctx.createLinearGradient(0, -s * 0.58, 0, s * 0.52);
+    g.addColorStop(0, col.body);
+    g.addColorStop(0.55, col.body);
+    g.addColorStop(1, col.belly);
+    ctx.fillStyle = g;
+    ctx.fill(body);
+
+    // patches, clipped to the body
+    ctx.save();
+    ctx.clip(body);
+    ctx.fillStyle = col.patch;
+    ctx.globalAlpha = 0.9;
+    for (const p of f.patches) {
+      const c = spine(f, p.u);
+      const c2 = spine(f, p.u + 0.04);
+      const ang = Math.atan2(c2.y - c.y, c2.x - c.x);
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y + p.v * c.w, p.r * s * 1.15, p.r * s * 0.72, ang, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // dorsal fin
+    const d1 = spine(f, 0.34), d2 = spine(f, 0.62);
+    ctx.fillStyle = col.belly;
+    ctx.globalAlpha = 0.75;
+    ctx.beginPath();
+    ctx.moveTo(d1.x, d1.y - d1.w * 0.9);
+    ctx.quadraticCurveTo((d1.x + d2.x) / 2, Math.min(d1.y - d1.w, d2.y - d2.w) - s * 0.3 + wigA * s * 0.03, d2.x, d2.y - d2.w * 0.9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // pectoral fins
+    const pf = spine(f, 0.3);
+    ctx.fillStyle = col.belly;
+    ctx.globalAlpha = 0.82;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(pf.x - s * 0.04, pf.y + side * pf.w * 0.78);
+      ctx.rotate(side * (0.55 + finSwing));
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(-s * 0.28, side * s * 0.18, -s * 0.6, side * s * 0.3);
+      ctx.quadraticCurveTo(-s * 0.3, side * s * 0.34, 0, side * s * 0.06);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+
+    // spine highlight
+    ctx.save();
+    ctx.globalAlpha = 0.2;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = s * 0.085;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 2; i <= 12; i++) {
+      const p = S[i];
+      const x = p.x, y = p.y - p.w * 0.28;
+      i === 2 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // whiskers
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = col.body;
+    ctx.lineWidth = s * 0.04;
+    ctx.lineCap = 'round';
+    for (const side of [-1, 1]) {
+      const wv = Math.sin(t * 2.2 + f.phase + side * 1.3) * s * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(S[0].x - s * 0.1, side * s * 0.09);
+      ctx.quadraticCurveTo(S[0].x + s * 0.2, side * s * 0.14, S[0].x + s * 0.36, side * s * 0.34 + wv);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // eyes
+    ctx.shadowBlur = 0;
+    const eye = spine(f, 0.075);
+    for (const side of [-1, 1]) {
+      const ex = eye.x, ey = eye.y + side * eye.w * 0.6;
+      ctx.fillStyle = '#0a1016';
+      ctx.beginPath();
+      ctx.arc(ex, ey, s * 0.075, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.arc(ex + s * 0.02, ey - s * 0.02, s * 0.024, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ---------- food ----------
+  function dropFood(x, y) {
+    if (food.length >= 16) food.shift();
+    food.push({ x: x + rand(-6, 6), y: y + rand(-6, 6), life: 1, phase: rand(0, 6) });
+    addRipple(x, y, 0.8, 90);
+    audio.plop(x);
+    hideHint();
+  }
+
+  function eatFood(fd, f) {
+    const i = food.indexOf(fd);
+    if (i >= 0) food.splice(i, 1);
+    fd.life = 0;
+    fed++;
+    f.meals = (f.meals || 0) + 1;
+    applyGrowth();
+    if (f.name && [1, 5, 10, 25, 50].includes(f.meals)) {
+      addLog(f.name + ' ate ' + f.meals + (f.meals === 1 ? ' pellet' : ' pellets'));
+    }
+    addRipple(f.x, f.y, 0.5, 70);
+    audio.eat(f.x);
+    if (koiTarget() > fish.length) {
+      const nf = makeKoi(fish.length);
+      nf.x = clamp(f.x + rand(-30, 30), 40, Math.max(40, W - 40));
+      nf.y = clamp(f.y + rand(-30, 30), 40, Math.max(40, H - 40));
+      fish.push(nf);
+      koiBorn[fish.length - 1] = nf.born;
+      applyGrowth();
+      addRipple(nf.x, nf.y, 1.4, 160);
+      addLog('A new koi joined the pond');
+      toast('A new koi joined the pond');
+      if (fish.length >= KOI_MAX) award('koi12');
+    }
+    checkMilestones();
+    saveStore();
+    updateStats();
+  }
+
+  function updateFood(dt) {
+    for (let i = food.length - 1; i >= 0; i--) {
+      food[i].life -= dt / 26;
+      if (food[i].life <= 0) food.splice(i, 1);
+    }
+  }
+
+  function drawFood() {
+    for (const fd of food) {
+      const a = clamp(fd.life * 4, 0, 1);
+      const x = fd.x + Math.sin(t * 0.7 + fd.phase) * 3;
+      const y = fd.y + Math.sin(t * 2 + fd.phase) * 1.5;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, 13);
+      g.addColorStop(0, `rgba(255, 222, 155, ${0.8 * a})`);
+      g.addColorStop(0.3, `rgba(240, 160, 70, ${0.35 * a})`);
+      g.addColorStop(1, 'rgba(240, 150, 60, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 241, 208, ${a})`;
+      ctx.beginPath();
+      ctx.arc(x, y, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // ---------- lily pads ----------
+  function makePads() {
+    pads.length = 0;
+    for (let i = 0; i < 4; i++) {
+      const r = R(34, 58);
+      const x = clamp(W * (0.14 + i * 0.24) + R(-40, 40), r + 6, Math.max(r + 6, W - r - 6));
+      let y = H * (i % 2 ? 0.78 : 0.2) + R(-30, 30);
+      y = clamp(y, r + 6, Math.max(r + 6, layout.bankY - r - 12));
+      pads.push({
+        x, y, r,
+        notch: R(0, Math.PI * 2),
+        bob: R(0, 10),
+        flower: i % 2 === 1,
+        petalIn: R(1, 5),
+      });
+    }
+  }
+
+  function drawPad(p) {
+    const sway = Math.sin(t * 0.6 + p.bob);
+    ctx.save();
+    ctx.translate(p.x + sway * 3, p.y + Math.cos(t * 0.5 + p.bob) * 2);
+    ctx.rotate(p.notch + sway * 0.05);
+
+    ctx.fillStyle = 'rgba(0,6,10,0.35)';
+    ctx.beginPath();
+    ctx.arc(5, 8, p.r, 0, Math.PI * 2);
+    ctx.fill();
+
+    const g = ctx.createRadialGradient(-p.r * 0.3, -p.r * 0.3, p.r * 0.1, 0, 0, p.r);
+    g.addColorStop(0, '#2f7a5a');
+    g.addColorStop(0.7, '#1c5943');
+    g.addColorStop(1, '#123f31');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, p.r, 0.22, Math.PI * 2 - 0.22);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(150, 220, 170, 0.18)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 7; i++) {
+      const a = 0.5 + (i / 7) * (Math.PI * 2 - 1);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * p.r * 0.15, Math.sin(a) * p.r * 0.15);
+      ctx.lineTo(Math.cos(a) * p.r * 0.88, Math.sin(a) * p.r * 0.88);
+      ctx.stroke();
+    }
+
+    if (season === 'winter') {
+      // frost rim on the pad
+      ctx.save();
+      ctx.strokeStyle = 'rgba(222, 242, 255, 0.5)';
+      ctx.lineWidth = Math.max(2, p.r * 0.07);
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r * 0.9, 0.3, Math.PI * 2 - 0.3);
+      ctx.stroke();
+      const fg = ctx.createRadialGradient(0, 0, p.r * 0.3, 0, 0, p.r * 0.9);
+      fg.addColorStop(0, 'rgba(225, 244, 255, 0)');
+      fg.addColorStop(1, 'rgba(225, 244, 255, 0.26)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, p.r, 0.22, Math.PI * 2 - 0.22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (p.flower) {
+      const open = clamp((1 - pondPal().fire - 0.2) / 0.45, 0.22, 1); // open by day, closed at night
+      ctx.save();
+      ctx.translate(p.r * 0.3, -p.r * 0.15);
+      ctx.scale(open, open);
+      for (let layer = 0; layer < 3; layer++) {
+        const petals = 7 - layer;
+        const len = p.r * (0.42 - layer * 0.09);
+        for (let i = 0; i < petals; i++) {
+          const a = (i / petals) * Math.PI * 2 + layer * 0.35 + sway * 0.04;
+          ctx.save();
+          ctx.rotate(a);
+          ctx.fillStyle = layer === 2 ? '#fff3e0' : (layer === 1 ? '#ffc7d6' : '#ff9bb8');
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(len * 0.6, -len * 0.28, len, 0);
+          ctx.quadraticCurveTo(len * 0.6, len * 0.28, 0, 0);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      ctx.fillStyle = '#ffd45c';
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // ---------- frog (sits on a pad, hops to another pad now and then) ----------
+  const frog = { pad: null, to: null, hop: 1, fx: 0, fy: 0, tx: 0, ty: 0, timer: 7, dir: 1 };
+  function padSpot(p) {
+    return { x: p.x + p.r * 0.28, y: p.y - p.r * 0.12 };
+  }
+  function frogPos() {
+    if (frog.hop >= 1) return padSpot(frog.pad);
+    const k = frog.hop;
+    return { x: lerp(frog.fx, frog.tx, k), y: lerp(frog.fy, frog.ty, k) - Math.sin(Math.PI * k) * 46 };
+  }
+  function frogJump() {
+    const from = frogPos();
+    // hop to the nearest other pad, or the second nearest
+    const near = pads
+      .filter((p) => p !== frog.pad)
+      .map((p) => { const s = padSpot(p); return { p, s, d: Math.hypot(s.x - from.x, s.y - from.y) }; })
+      .sort((a, b) => a.d - b.d);
+    if (!near.length) return;
+    const { p, s } = near[Math.floor(Math.random() * Math.min(2, near.length))];
+    frog.fx = from.x; frog.fy = from.y; frog.tx = s.x; frog.ty = s.y;
+    frog.to = p; frog.dir = s.x >= from.x ? 1 : -1; frog.hop = 0;
+  }
+  function updateFrog(dt) {
+    if (frog.hop < 1) {
+      frog.hop = Math.min(1, frog.hop + dt / 0.8);
+      if (frog.hop >= 1) {
+        frog.pad = frog.to; frog.timer = rand(5, 11);
+        addRipple(frog.tx, frog.ty, 0.5, 60);
+      }
+    } else {
+      frog.timer -= dt;
+      if (frog.timer <= 0) frogJump();
+    }
+  }
+  function tryFrog(x, y) {
+    const p = frogPos();
+    if (Math.hypot(p.x - x, p.y - y) > 30) return false;
+    frogJump();
+    audio.croak(p.x);
+    award('frog');
+    return true;
+  }
+  function drawFrog() {
+    const p = frogPos();
+    const air = frog.hop < 1 ? Math.sin(Math.PI * frog.hop) : 0;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.fillStyle = 'rgba(0, 8, 12, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(0, 10 + 26 * air, 13 - 4 * air, 5 - 1.5 * air, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.scale(frog.dir * (1 - 0.15 * air), 1 + 0.18 * air);
+    ctx.fillStyle = '#3c7a3e';
+    ctx.beginPath(); ctx.ellipse(-8, 5, 7, 4, -0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#5aa64b';
+    ctx.beginPath(); ctx.ellipse(0, 0, 12, 8.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(36, 84, 44, 0.55)';
+    ctx.beginPath(); ctx.ellipse(-2, -1.5, 7, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+    for (const ex of [4, 10]) {
+      ctx.fillStyle = '#5aa64b'; ctx.beginPath(); ctx.arc(ex, -7, 3.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0d1a12'; ctx.beginPath(); ctx.arc(ex + 0.6, -7.5, 1.7, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.strokeStyle = '#3c7a3e'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(7, 5); ctx.lineTo(11, 9); ctx.stroke();
+    ctx.restore();
+  }
+
+  // ---------- petals shed by open flowers ----------
+  function updatePetals(dt) {
+    for (const p of pads) {
+      if (!p.flower) continue;
+      const open = clamp((1 - pondPal().fire - 0.2) / 0.45, 0.22, 1);
+      p.petalIn -= dt;
+      if (open > 0.8 && p.petalIn <= 0 && petals.length < 24) {
+        p.petalIn = rand(1.6, 4.2);
+        const fx = p.x + p.r * 0.3, fy = p.y - p.r * 0.15;
+        const a = rand(0, Math.PI * 2), d = p.r * rand(0.5, 1.15);
+        petals.push({
+          x0: fx, y0: fy, tx: p.x + Math.cos(a) * d, ty: p.y + Math.sin(a) * d * 0.85,
+          x: fx, y: fy, k: 0, life: 1, rot: rand(0, 6.28), spin: rand(-1.5, 1.5), size: rand(2.4, 3.6), drift: rand(0, 6.28),
+        });
+      }
+    }
+    for (let i = petals.length - 1; i >= 0; i--) {
+      const q = petals[i];
+      if (q.k < 1) {
+        q.k = Math.min(1, q.k + dt / 1.1);
+        q.x = lerp(q.x0, q.tx, q.k); q.y = lerp(q.y0, q.ty, q.k);
+      } else {
+        q.life -= dt / 7;
+        q.x = q.tx + Math.sin(t * 0.6 + q.drift) * 4;
+        q.rot += q.spin * dt * 0.3;
+      }
+      if (q.life <= 0) petals.splice(i, 1);
+    }
+  }
+  function drawPetals() {
+    for (const q of petals) {
+      const a = Math.min(1, q.life * 2);
+      ctx.save();
+      ctx.translate(q.x, q.y);
+      ctx.rotate(q.rot);
+      ctx.fillStyle = `rgba(255, 196, 214, ${0.85 * a})`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, q.size * (1.2 + 0.3 * q.k), q.size * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // ---------- dawn birds (sit on free pads in the early morning) ----------
+  let birdTimer = 3;
+  function dawnNow() { return hourNow >= 5 && hourNow < 8.2; }
+  function birdBase(b) { const p = b.pad; return { x: p.x - p.r * 0.12, y: p.y - p.r * 0.34 }; }
+  function scareBird(b) {
+    if (b.fly > 0) return;
+    b.fly = 0.001;
+    audio.chirp(clamp(b.pad.x / W * 2 - 1, -1, 1));
+  }
+  function tryScareBird(x, y) {
+    for (const b of birds) {
+      if (b.fly > 0) continue;
+      const q = birdBase(b);
+      if (Math.hypot(q.x - x, q.y - y - 2) < 26) { scareBird(b); award('bird'); return true; }
+    }
+    return false;
+  }
+  function updateBirds(dt) {
+    for (let i = birds.length - 1; i >= 0; i--) {
+      const b = birds[i];
+      if (b.fly > 0) { b.fly += dt / 1.6; if (b.fly >= 1) birds.splice(i, 1); continue; }
+      if (frog.to === b.pad || frog.pad === b.pad || !dawnNow() || rainI > 0.4) scareBird(b);
+    }
+    birdTimer -= dt;
+    if (birdTimer > 0) return;
+    birdTimer = rand(3, 8);
+    if (!dawnNow() || rainI > 0.4 || birds.length >= 2) return;
+    const free = pads.filter((p) => p !== frog.pad && p !== frog.to && !birds.some((b) => b.pad === p && b.fly === 0));
+    if (!free.length) return;
+    const p = free[Math.floor(Math.random() * free.length)];
+    birds.push({ pad: p, fly: 0, dir: Math.random() < 0.5 ? -1 : 1, phase: rand(0, 6) });
+  }
+  function drawBirds() {
+    for (const b of birds) {
+      const base = birdBase(b);
+      const f = b.fly;
+      ctx.save();
+      ctx.translate(base.x + b.dir * f * 240, base.y - f * 140 - Math.sin(f * Math.PI) * 30);
+      if (f > 0) {
+        const flap = Math.sin(t * 26 + b.phase) * 0.6;
+        ctx.fillStyle = '#e9eef2';
+        ctx.beginPath(); ctx.ellipse(0, 0, 9, 4.2, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(190, 205, 215, 0.9)';
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(-1, 0);
+          ctx.quadraticCurveTo(-6, side * (10 + flap * 10), -16, side * (4 + flap * 14));
+          ctx.quadraticCurveTo(-8, side * 2, 2, 0);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#e8a94e';
+        ctx.beginPath(); ctx.moveTo(b.dir * 9, -1); ctx.lineTo(b.dir * 16, 0); ctx.lineTo(b.dir * 9, 2); ctx.fill();
+        ctx.restore();
+        continue;
+      }
+      ctx.translate(0, Math.sin(t * 1.6 + b.phase) * 1.2);
+      ctx.strokeStyle = '#3a3f45'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-2, 6); ctx.lineTo(-3, 12); ctx.moveTo(2, 6); ctx.lineTo(3, 12); ctx.stroke();
+      ctx.fillStyle = '#eef2f4';
+      ctx.beginPath(); ctx.ellipse(0, 0, 10, 6.5, -0.15, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(185, 200, 212, 0.85)';
+      ctx.beginPath(); ctx.ellipse(-3, -1, 6, 4, 0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#eef2f4';
+      ctx.beginPath(); ctx.arc(b.dir * 8, -7, 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e8a94e';
+      ctx.beginPath(); ctx.moveTo(b.dir * 11, -8); ctx.lineTo(b.dir * 18, -6.4); ctx.lineTo(b.dir * 11, -5); ctx.fill();
+      ctx.fillStyle = '#1a2228';
+      ctx.beginPath(); ctx.arc(b.dir * 9.5, -8, 0.9, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // ---------- seasonal bits (blossoms, leaves, snow) ----------
+  function makeSeasonBits() {
+    seasonBits.length = 0;
+    if (season === 'summer') return;
+    const n = season === 'winter' ? (lite ? 16 : 34) : (season === 'spring' ? (lite ? 12 : 24) : (lite ? 8 : 16));
+    for (let i = 0; i < n; i++) {
+      seasonBits.push({
+        x: R(0, W), y: R(0, H),
+        vy: season === 'winter' ? R(16, 38) : R(16, 42),
+        ph: R(0, 10), size: season === 'autumn' ? R(4, 7) : R(1.5, 3.2),
+        rot: R(0, 6.28), spin: R(-1.6, 1.6), hue: rng(),
+      });
+    }
+  }
+  function updateSeason(dt) {
+    if (!seasonBits.length) return;
+    const drift = season === 'spring' ? -8 : (season === 'autumn' ? 10 : 0);
+    for (const b of seasonBits) {
+      b.y += b.vy * dt;
+      b.x += (Math.sin(t * 0.7 + b.ph) * 14 + drift) * dt;
+      b.rot += b.spin * dt;
+      if (b.y > H + 10) { b.y = -10; b.x = R(0, W); }
+      if (b.x < -12) b.x = W + 12; else if (b.x > W + 12) b.x = -12;
+    }
+  }
+  function drawSeason() {
+    if (!seasonBits.length) return;
+    const day = 1 - pal.fire;
+    for (const b of seasonBits) {
+      if (season === 'winter') {
+        ctx.fillStyle = `rgba(235, 248, 255, ${0.35 + 0.35 * b.hue + 0.15 * day})`;
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.size * 0.8, 0, Math.PI * 2); ctx.fill();
+      } else if (season === 'spring') {
+        ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot * 0.6);
+        ctx.fillStyle = b.hue < 0.5 ? `rgba(255, 190, 212, ${0.55 + 0.3 * day})` : `rgba(255, 246, 250, ${0.6 + 0.3 * day})`;
+        ctx.beginPath(); ctx.ellipse(0, 0, b.size * 1.4, b.size * 0.75, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      } else {
+        ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot);
+        ctx.fillStyle = b.hue < 0.5 ? 'rgba(214, 118, 48, 0.8)' : 'rgba(176, 86, 42, 0.8)';
+        ctx.beginPath(); ctx.ellipse(0, 0, b.size * 1.5, b.size * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(90, 44, 22, 0.6)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(-b.size * 1.4, 0); ctx.lineTo(b.size * 1.4, 0); ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  // ---------- ripples, pebbles, drips ----------
+  function addRipple(x, y, strength = 1, maxRadius = 220) {
+    if (ripples.length > 60) return;
+    ripples.push({ x, y, radius: 4, maxRadius, strength, life: 1 });
+  }
+
+  function addPebble(x, y) {
+    if (pebbles < 1e9) pebbles++;
+    drops.push({ x, y, life: 1 });
+    addRipple(x, y, 2.2, Math.min(W, H) * 0.55);
+    for (let i = 0; i < 8; i++) {
+      const a = rand(0, Math.PI * 2), d = rand(6, 26);
+      drops.push({ x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, life: 0.6, small: true, vx: Math.cos(a) * rand(20, 70), vy: Math.sin(a) * rand(20, 70) });
+    }
+    audio.plink(x);
+    checkMilestones();
+    saveStore();
+    updateStats();
+    hideHint();
+  }
+
+  function updateRipples(dt) {
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i];
+      r.radius += (r.maxRadius - r.radius) * dt * 2.6 + 26 * dt;
+      r.life -= dt * (r.strength > 1.5 ? 0.85 : 1.5);
+      if (r.life <= 0) ripples.splice(i, 1);
+    }
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const d = drops[i];
+      d.life -= dt * (d.small ? 2.2 : 1.8);
+      if (d.small) { d.x += d.vx * dt; d.y += d.vy * dt; }
+      if (d.life <= 0) drops.splice(i, 1);
+    }
+  }
+
+  function drawRipples() {
+    for (const r of ripples) {
+      const fade = clamp(r.life, 0, 1);
+      const rings = r.strength > 1.5 ? 3 : 1;
+      for (let k = 0; k < rings; k++) {
+        const rr = r.radius * (1 - k * 0.16);
+        if (rr <= 0) continue;
+        ctx.strokeStyle = `rgba(190, 240, 255, ${fade * 0.5 / (k + 1) * Math.min(1, r.strength)})`;
+        ctx.lineWidth = (r.strength > 1.5 ? 2 : 1.1) - k * 0.25;
+        ctx.beginPath();
+        ctx.ellipse(r.x, r.y, rr, rr * 0.82, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    for (const d of drops) {
+      const f = clamp(d.life, 0, 1);
+      if (d.small) {
+        ctx.fillStyle = `rgba(200, 245, 255, ${f * 0.7})`;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, 1.5 * f + 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const rad = 34 * (1.3 - d.life);
+        const g = ctx.createRadialGradient(d.x, d.y, 0, d.x, d.y, rad);
+        g.addColorStop(0, `rgba(220, 250, 255, ${f * 0.85})`);
+        g.addColorStop(1, 'rgba(160, 230, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // ---------- fireflies ----------
+  function makeFireflies() {
+    fireflies.length = 0;
+    const n = Math.round(clamp((W * H) / 26000, 14, 46)) * (lite ? 0.5 : 1);
+    for (let i = 0; i < n; i++) {
+      fireflies.push({
+        x: R(0, W), y: R(0, H * 0.78),
+        vx: R(-8, 8), vy: R(-5, 5),
+        r: R(1.2, 2.4), phase: R(0, 10), speed: R(0.8, 2.2),
+      });
+    }
+  }
+
+  function updateFireflies(dt) {
+    for (const f of fireflies) {
+      f.vx += rand(-12, 12) * dt;
+      f.vy += rand(-9, 9) * dt;
+      f.vx *= 0.995; f.vy *= 0.995;
+      const sp = Math.hypot(f.vx, f.vy);
+      if (sp > 75) { f.vx *= 75 / sp; f.vy *= 75 / sp; }
+      f.x += f.vx * dt; f.y += f.vy * dt;
+      if (f.x < -20) f.x = W + 20; if (f.x > W + 20) f.x = -20;
+      if (f.y < -20) f.y = H + 20; if (f.y > H + 20) f.y = -20;
+    }
+  }
+  function scareFireflies(x, y) {
+    let hit = 0;
+    for (const f of fireflies) {
+      const dx = f.x - x, dy = f.y - y, d = Math.hypot(dx, dy);
+      if (d < 90) {
+        const k = 1 - d / 90;
+        f.vx += (dx / (d || 1)) * 150 * k;
+        f.vy += (dy / (d || 1)) * 150 * k - 40 * k;
+        hit++;
+      }
+    }
+    return hit;
+  }
+
+  function drawFireflies() {
+    const night = pondPal().fire * clamp(1 - rainI * 2.5, 0, 1);
+    if (night < 0.02) return;
+    for (const f of fireflies) {
+      const pulse = 0.35 + 0.65 * Math.pow(Math.abs(Math.sin(t * f.speed + f.phase)), 3);
+      const rad = 10 * pulse + 5;
+      const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, rad);
+      g.addColorStop(0, `rgba(255, 246, 190, ${pulse * 0.75 * night})`);
+      g.addColorStop(0.3, `rgba(255, 220, 120, ${pulse * 0.22 * night})`);
+      g.addColorStop(1, 'rgba(255, 200, 100, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 252, 225, ${pulse * 0.95 * night})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // ---------- night sky reflection (moon and stars) ----------
+  const stars = [];
+  function makeStars() {
+    stars.length = 0;
+    const n = lite ? 10 : 22;
+    for (let i = 0; i < n; i++) {
+      stars.push({ x: R(0, W), y: R(0, H * 0.85), r: R(0.8, 2), phase: R(0, 10), speed: R(0.6, 1.8) });
+    }
+  }
+  function drawMoonDisc(mx, my, mr, a) {
+    if (MOON.illum < 0.02) return; // new moon: the sky stays dark
+    ctx.save();
+    ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.clip();
+    AfterDark.moonDisc(ctx, MOON, mx, my, mr, a);
+    ctx.strokeStyle = `rgba(10, 40, 56, ${0.32 * a})`;
+    ctx.lineWidth = 1.6;
+    for (let k = -2; k <= 2; k++) {
+      const kk = k * 0.38, w = Math.sqrt(1 - kk * kk) * mr, dx = Math.sin(t * 0.9 + k * 1.3) * 3;
+      ctx.beginPath(); ctx.moveTo(mx - w + dx, my + kk * mr); ctx.lineTo(mx + w + dx, my + kk * mr); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function drawNightSky() {
+    const night = pal.fire;
+    if (night < 0.12) return;
+    const vis = 1 - 0.75 * moonCover; // a cloud over the moon dims it
+    const mx = W * 0.78, my = H * 0.2, mr = Math.min(W, H) * 0.075;
+    const halo = ctx.createRadialGradient(mx, my, mr * 0.4, mx, my, mr * 3.4);
+    halo.addColorStop(0, `rgba(220, 240, 255, ${0.2 * night * vis * (0.15 + 0.85 * MOON.illum)})`);
+    halo.addColorStop(1, 'rgba(200, 230, 255, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath(); ctx.arc(mx, my, mr * 3.4, 0, Math.PI * 2); ctx.fill();
+    drawMoonDisc(mx, my, mr, night * vis);
+    for (const s of stars) {
+      const a = night * vis * (0.2 + 0.6 * Math.pow(Math.abs(Math.sin(t * s.speed + s.phase)), 2));
+      ctx.fillStyle = `rgba(220, 242, 255, ${a})`;
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // ---------- water light ----------
+  function drawCaustics() {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const light = 1 - pal.fire;
+    const blobs = [
+      { x: W * 0.3 + Math.sin(t * 0.17) * W * 0.12, y: H * 0.3 + Math.cos(t * 0.13) * H * 0.1, r: Math.min(W, H) * 0.42 },
+      { x: W * 0.72 + Math.cos(t * 0.11) * W * 0.1, y: H * 0.66 + Math.sin(t * 0.15) * H * 0.09, r: Math.min(W, H) * 0.36 },
+    ];
+    for (let i = 0; i < (lite ? 1 : blobs.length); i++) {
+      const b = blobs[i];
+      const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+      g.addColorStop(0, rgba(pal.ca, 0.05 + 0.07 * light));
+      g.addColorStop(1, rgba(pal.ca, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+    }
+    const lines = lite ? 3 : 5;
+    ctx.strokeStyle = rgba(pal.ca, 0.045 + 0.045 * light);
+    ctx.lineWidth = 1.5;
+    for (let k = 0; k < lines; k++) {
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 28) {
+        const y = H * (0.18 + k * (0.64 / Math.max(1, lines - 1))) + Math.sin(x * 0.006 + t * 0.5 + k * 1.7) * 26 + Math.sin(x * 0.013 - t * 0.37 + k) * 12;
+        x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawSunbeams() {
+    const day = 1 - nightSky;
+    if (day < 0.25) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const n = lite ? 3 : 5;
+    for (let k = 0; k < n; k++) {
+      const x0 = W * (0.08 + k * 0.2) + Math.sin(t * 0.12 + k * 1.9) * 30;
+      const wTop = 26 + (k % 3) * 14, wBot = wTop * 2.6;
+      const off = H * 0.38;
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, `rgba(255, 248, 220, ${0.11 * day})`);
+      g.addColorStop(1, 'rgba(255, 248, 220, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x0 - wTop / 2, 0);
+      ctx.lineTo(x0 + wTop / 2, 0);
+      ctx.lineTo(x0 + off + wBot / 2, H);
+      ctx.lineTo(x0 + off - wBot / 2, H);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ---------- dragonflies (day only) ----------
+  const dragonflies = [];
+  function makeDragonflies() {
+    dragonflies.length = 0;
+    for (let i = 0; i < 3; i++) {
+      dragonflies.push({
+        cx: R(W * 0.2, W * 0.8), cy: R(H * 0.2, H * 0.7),
+        rx: R(70, 170), ry: R(30, 70), phase: R(0, 10), sp: R(0.5, 0.9),
+      });
+    }
+  }
+  function dragonflyPos(d, p) {
+    return { x: d.cx + Math.cos(p) * d.rx, y: d.cy + Math.sin(p * 2) * d.ry };
+  }
+  function drawDragonflies() {
+    const day = 1 - nightSky;
+    const a = clamp((day - 0.35) / 0.3, 0, 1);
+    if (a <= 0) return;
+    for (const d of dragonflies) {
+      const p = d.phase + t * d.sp;
+      const q = dragonflyPos(d, p), ahead = dragonflyPos(d, p + 0.05);
+      const ang = Math.atan2(ahead.y - q.y, ahead.x - q.x);
+      const flap = 0.45 + 0.4 * Math.abs(Math.sin(t * 26 + d.phase));
+      ctx.save();
+      ctx.translate(q.x, q.y);
+      ctx.rotate(ang);
+      ctx.globalAlpha = a * 0.85;
+      ctx.fillStyle = 'rgba(240, 250, 255, 0.55)';
+      for (const side of [-1, 1]) {
+        for (const fwd of [1, -1]) {
+          ctx.beginPath();
+          ctx.ellipse(fwd * 5, side * 6 * flap, 8, 2.6, side * 0.45 * fwd, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.strokeStyle = '#2f7f96';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(9, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#1f5f72';
+      ctx.beginPath();
+      ctx.arc(10, 0, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // ---------- rain ----------
+  function rainTarget() {
+    if (rainMode === 'on') return 1;
+    if (rainMode === 'live' && rainLiveOn) return wxNow && wxNow.code >= 63 ? 1.35 : 1;
+    return 0;
+  }
+
+  function updateRain(dt) {
+    rainI += (rainTarget() - rainI) * clamp(dt * 0.9, 0, 1);
+    if (rainI < 0.02) { rainDrops.length = 0; return; }
+    const maxDrops = lite ? 42 : 110;
+    const want = Math.round(maxDrops * Math.min(1.35, rainI));
+    while (rainDrops.length < want) {
+      rainDrops.push({ x: rand(-80, W + 80), y: rand(-H, 0), len: rand(10, 26), sp: rand(620, 980), hit: rand(H * 0.06, H * 0.98) });
+    }
+    if (rainDrops.length > want) rainDrops.length = want;
+    for (const d of rainDrops) {
+      d.y += d.sp * dt;
+      d.x -= d.sp * 0.17 * dt;
+      if (d.y > d.hit) {
+        if (d.x > -10 && d.x < W + 10 && d.hit > 0 && ripples.length < 34) addRipple(d.x, d.hit, 0.5, 42);
+        d.x = rand(-60, W + 110); d.y = rand(-120, -10); d.hit = rand(H * 0.06, H * 0.98); d.len = rand(10, 26);
+      }
+    }
+  }
+
+  function drawRain() {
+    if (rainI < 0.02) return;
+    ctx.save();
+    ctx.strokeStyle = `rgba(205, 235, 255, ${0.3 * rainI})`;
+    ctx.lineWidth = 1.1;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const d of rainDrops) {
+      ctx.moveTo(d.x, d.y);
+      ctx.lineTo(d.x - d.len * 0.17, d.y - d.len);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // ---------- weather (live mode uses open-meteo.com, no key) ----------
+  function fetchLiveWeather() {
+    toast('Looking up the weather near you…');
+    AfterDark.fetchWeather().then((w) => {
+      wxNow = w;
+      rainLiveOn = w.rain || w.snow;
+      refreshSun();
+      updateSky();
+      toast(w.snow ? 'Live weather: snow is falling' : (w.rain ? 'Live weather: rain is falling' : 'Live weather: no rain'));
+    }).catch((e) => {
+      setRainMode('on');
+      const why = e && e.message;
+      toast(why === 'no location' ? 'Location is not available. Rain is on instead.' : (why === 'location off' ? 'Location is off. Rain is on instead.' : 'Could not read the weather. Rain is on instead.'));
+    });
+  }
+
+  function setRainMode(m) {
+    rainMode = m;
+    if (m !== 'live') rainLiveOn = false;
+    btnRain.classList.toggle('on', m !== 'off');
+    btnRain.title = m === 'on' ? 'Rain: on' : (m === 'live' ? 'Rain: live weather' : 'Rain: off (click for manual rain)');
+    btnRain.setAttribute('aria-pressed', m !== 'off' ? 'true' : 'false');
+    saveStore();
+    if (m !== 'off') checkMilestones();
+  }
+
+  // ---------- UI buttons ----------
+  const ICONS = {
+    soundOn: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>',
+    soundOff: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m23 9-6 6"/><path d="m17 9 6 6"/>',
+    rain: '<path d="M7 15h9a4 4 0 0 0 .7-7.94A5.5 5.5 0 0 0 6 8.5 3.5 3.5 0 0 0 7 15z"/><path d="M8 18v3"/><path d="M12 18v3"/><path d="M16 18v3"/>',
+    gentle: '<path d="M4 20C4 10 10 4 20 4c0 10-6 16-16 16z"/><path d="M4 20 14 10"/>',
+    save: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+    zen: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    food: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4"/><path d="M12 18v4"/><path d="M2 12h4"/><path d="M18 12h4"/><path d="m4.9 4.9 2.8 2.8"/><path d="m16.3 16.3 2.8 2.8"/><path d="m19.1 4.9-2.8 2.8"/><path d="m7.7 16.3-2.8 2.8"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 1 1 3.9 2.2c-.8.5-1.4 1-1.4 1.9"/><path d="M12 17h.01"/>',
+    time: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    photo: '<path d="M4 8V5a1 1 0 0 1 1-1h3"/><path d="M16 4h3a1 1 0 0 1 1 1v3"/><path d="M20 16v3a1 1 0 0 1-1 1h-3"/><path d="M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/>',
+    ponds: '<path d="M3 8c3-2 6-2 9 0s6 2 9 0"/><path d="M3 13c3-2 6-2 9 0s6 2 9 0"/><path d="M3 18c3-2 6-2 9 0s6 2 9 0"/>',
+    watch: '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>',
+  };
+  function makeButton(id, icon, label) {
+    const b = document.createElement('button');
+    b.id = id; b.type = 'button'; b.title = label; b.setAttribute('aria-label', label);
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[icon] + '</svg>';
+    uiEl.appendChild(b);
+    return b;
+  }
+  const btnFeed = makeButton('btnFeed', 'food', 'Feed the fish');
+  const btnSound = makeButton('btnSound', 'soundOff', 'Sound (M)');
+  const btnRain = makeButton('btnRain', 'rain', 'Rain: off');
+  const btnGentle = makeButton('btnGentle', 'gentle', 'Gentle graphics');
+  const btnTime = makeButton('btnTime', 'time', 'Time: normal (T)');
+  const btnPhoto = makeButton('btnPhoto', 'photo', 'Photo mode (P)');
+  const btnPonds = makeButton('btnPonds', 'ponds', 'Ponds');
+  const btnSave = makeButton('btnSave', 'save', 'Save this picture');
+  const btnLink = makeButton('btnLink', 'link', 'Copy a link to this pond');
+  const btnWatch = makeButton('btnWatch', 'watch', 'Just watch (W)');
+  const btnZen = makeButton('btnZen', 'zen', 'Zen mode (Z)');
+  const btnHelp = makeButton('btnHelp', 'help', 'Help and pond log (H)');
+  const helpEl = document.getElementById('help');
+  const nameDlg = document.getElementById('nameDlg');
+  const nameInput = document.getElementById('nameInput');
+  const nameNote = document.getElementById('nameNote');
+  const pondsEl = document.getElementById('ponds');
+
+  // feed mode: taps drop food instead of pebbles (for phones and tablets)
+  let feedMode = false;
+  let helpOpen = false;
+  let zen = false;
+  let photo = false;
+  let pondsOpen = false;
+  let nameDlgFor = null;
+  let watchOn = false, watchT = 0;
+  const WATCH_LEN = 120;
+  function setZen(v) {
+    zen = v;
+    if (v && photo) setPhoto(false);
+    document.body.classList.toggle('zen', v);
+    btnZen.setAttribute('aria-pressed', v ? 'true' : 'false');
+    btnZen.title = v ? 'Zen mode: on - tap to show the controls (Z)' : 'Zen mode (Z)';
+    if (v) { hideHint(); toast('Zen mode: tap the eye to show the controls'); }
+  }
+  function refreshFeedButton() {
+    btnFeed.classList.toggle('on', feedMode);
+    btnFeed.title = feedMode ? 'Feed mode: on (tap the pond)' : 'Feed the fish';
+    btnFeed.setAttribute('aria-pressed', feedMode ? 'true' : 'false');
+  }
+  function setFeedMode(v) {
+    feedMode = v;
+    refreshFeedButton();
+    cvs.style.cursor = feedMode ? 'cell' : 'crosshair';
+    if (feedMode) toast('Feed mode: tap the pond to drop food');
+  }
+  function setHelp(v) {
+    helpOpen = v;
+    helpEl.hidden = !v;
+    btnHelp.classList.toggle('on', v);
+    btnHelp.setAttribute('aria-pressed', v ? 'true' : 'false');
+    if (v) { renderLog(); renderFamily(); renderPostcards(); renderNotes(); updateSky(); document.getElementById('helpClose').focus(); }
+  }
+
+  const TIME_NAMES = ['normal', 'fast', 'paused'];
+  const TIME_RATES = [1, 12, 0];
+  let timeMode = 0;
+  function setTimeMode(i) {
+    timeMode = ((i % TIME_RATES.length) + TIME_RATES.length) % TIME_RATES.length;
+    cycleRate = TIME_RATES[timeMode];
+    btnTime.classList.toggle('on', timeMode !== 0);
+    btnTime.setAttribute('aria-pressed', timeMode !== 0 ? 'true' : 'false');
+    btnTime.title = 'Time: ' + TIME_NAMES[timeMode] + ' (T)';
+    toast(timeMode === 0 ? 'Time is normal' : (timeMode === 1 ? 'Time runs fast' : 'Time is paused'));
+  }
+  function setPhoto(v) {
+    photo = v;
+    if (v && zen) setZen(false);
+    document.body.classList.toggle('photo', v);
+    btnPhoto.setAttribute('aria-pressed', v ? 'true' : 'false');
+    btnPhoto.title = v ? 'Photo mode: on - click to show the controls (P)' : 'Photo mode (P)';
+    if (v) { hideHint(); toast('Photo mode: click the frame to show the controls'); }
+  }
+
+  // just watch: hide the controls, fade the screen and stop after two minutes
+  function setWatch(v) {
+    if (v) {
+      if (helpOpen) setHelp(false);
+      if (pondsOpen) setPonds(false);
+      if (!nameDlg.hidden) closeNameDlg();
+      if (zen) setZen(false);
+      if (photo) setPhoto(false);
+    }
+    watchOn = v; watchT = 0;
+    document.body.classList.toggle('watch', v);
+    btnWatch.classList.toggle('on', v);
+    btnWatch.setAttribute('aria-pressed', v ? 'true' : 'false');
+    btnWatch.title = v ? 'Just watch: on - tap or press a key to wake (W)' : 'Just watch (W)';
+    if (!v) {
+      watchFade.classList.remove('on');
+      if (!running) {
+        running = true; lastNow = performance.now();
+        rafId = requestAnimationFrame(frame);
+        if (soundOn) activateAudio();
+      }
+    }
+  }
+  function wakeWatch() { if (watchOn) setWatch(false); }
+
+  // koi names
+  function ageText(born) {
+    const ms = Date.now() - born, h = Math.floor(ms / 3600000);
+    if (h < 1) return 'just moved in';
+    if (h < 48) return h + (h === 1 ? ' hour old' : ' hours old');
+    const dd = Math.floor(ms / 86400000);
+    return dd + ' days old';
+  }
+  function openNameDlg(f) {
+    nameDlgFor = f;
+    const i = fish.indexOf(f);
+    nameInput.value = koiNames[i] || '';
+    nameNote.textContent = i >= 0 ? 'Koi ' + (i + 1) + ' of ' + fish.length + ' · ' + ageText(f.born) + '. A named koi retires after 21 days.' : 'The name stays in this pond.';
+    nameDlg.hidden = false;
+    nameInput.focus();
+    nameInput.select();
+  }
+  function closeNameDlg() { nameDlg.hidden = true; nameDlgFor = null; }
+  function saveName() {
+    if (!nameDlgFor) return;
+    const i = fish.indexOf(nameDlgFor);
+    if (i >= 0) {
+      const name = nameInput.value.trim().slice(0, 16);
+      koiNames[i] = name;
+      nameDlgFor.name = name;
+      saveStore();
+      if (name) toast('This koi is called ' + name);
+      else toast('The name was cleared');
+    }
+    closeNameDlg();
+  }
+  function clearName() {
+    nameInput.value = '';
+    saveName();
+  }
+
+  // three pond slots
+  function renderPonds() {
+    const el = document.getElementById('pondList');
+    el.textContent = '';
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const s = slots[i] || {};
+      const f = typeof s.fed === 'number' ? s.fed : 0;
+      const p = typeof s.pebbles === 'number' ? s.pebbles : 0;
+      const koi = Math.min(KOI_MAX, KOI_START + Math.floor(f / KOI_STEP));
+      const li = document.createElement('li');
+      li.className = 'pond-row';
+      const a = document.createElement('span'); a.className = 'pond-name'; a.textContent = 'Pond ' + (i + 1);
+      const b = document.createElement('span'); b.className = 'pond-meta'; b.textContent = 'koi ' + koi + ' · pebbles ' + p + ' · fed ' + f;
+      const c = document.createElement('span');
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'dlg-btn';
+      if (i === active) { btn.textContent = 'In use'; btn.disabled = true; }
+      else { btn.textContent = 'Use'; btn.addEventListener('click', () => usePond(i)); }
+      c.appendChild(btn);
+      li.append(a, b, c); el.appendChild(li);
+    }
+  }
+  function setPonds(v) {
+    pondsOpen = v;
+    pondsEl.hidden = !v;
+    if (v) { saveStore(); renderPonds(); }
+  }
+  function usePond(i) {
+    if (i === active) return;
+    saveStore();
+    active = i;
+    persistSlots();
+    history.replaceState(null, '', location.pathname + location.search);
+    location.reload();
+  }
+
+  // sound mixer
+  const mixInputs = { water: document.getElementById('mixWater'), crickets: document.getElementById('mixCrickets'), frog: document.getElementById('mixFrog'), wind: document.getElementById('mixWind') };
+  for (const k of Object.keys(mixInputs)) {
+    mixInputs[k].value = Math.round(mix[k] * 100);
+    mixInputs[k].addEventListener('input', () => {
+      mix[k] = clamp(Number(mixInputs[k].value) / 100, 0, 1);
+      audio.setMix();
+      saveStore();
+    });
+  }
+  // master volume is shared with the other pages
+  const volInput = document.getElementById('mixVol');
+  volInput.value = Math.round(vol * 100);
+  volInput.addEventListener('input', () => {
+    vol = clamp(Number(volInput.value) / 100, 0, 1);
+    AfterDark.setSoundPref({ vol });
+    audio.setVolume();
+  });
+
+  function refreshSoundButton() {
+    btnSound.querySelector('svg').innerHTML = soundOn ? ICONS.soundOn : ICONS.soundOff;
+    btnSound.classList.toggle('on', soundOn);
+    btnSound.title = soundOn ? 'Sound: on (M)' : 'Sound: off (M)';
+    btnSound.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+  }
+  function refreshGentleButton() {
+    btnGentle.classList.toggle('on', lite);
+    btnGentle.title = lite ? 'Gentle graphics: on - less motion and fewer details' : 'Gentle graphics: off';
+    btnGentle.setAttribute('aria-pressed', lite ? 'true' : 'false');
+  }
+
+  function toggleSound() {
+    soundOn = !soundOn;
+    if (soundOn) {
+      if (audio.enable()) { audioReady = true; toast('Sound is on'); }
+      else { soundOn = false; toast('This browser cannot play sound'); }
+    } else {
+      audio.disable();
+      toast('Sound is off');
+    }
+    AfterDark.setSoundPref({ on: soundOn });
+    refreshSoundButton();
+    saveStore();
+  }
+  function toggleLite() {
+    lite = !lite;
+    AfterDark.setReduceMotion(lite);
+    refreshGentleButton();
+    saveStore();
+    resize();
+    toast(lite ? 'Gentle graphics on: less motion' : 'Gentle graphics off');
+  }
+
+  btnSound.addEventListener('click', () => { activateAudio(); toggleSound(); });
+  btnRain.addEventListener('click', () => {
+    activateAudio();
+    const next = rainMode === 'off' ? 'on' : (rainMode === 'on' ? 'live' : 'off');
+    setRainMode(next);
+    if (next === 'on') toast('Rain is on');
+    else if (next === 'live') fetchLiveWeather();
+    else toast('Rain is off');
+  });
+  btnGentle.addEventListener('click', toggleLite);
+  btnSave.addEventListener('click', () => {
+    activateAudio();
+    let added = false;
+    try {
+      // copy the picture and add a small date and pebble stamp
+      const tmp = document.createElement('canvas');
+      tmp.width = cvs.width; tmp.height = cvs.height;
+      const tc = tmp.getContext('2d');
+      tc.drawImage(cvs, 0, 0);
+      tc.setTransform(DPR, 0, 0, DPR, 0, 0);
+      const d = new Date();
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const stamp = months[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() + '  ·  pebbles ' + pebbles;
+      tc.font = '600 12px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+      tc.shadowColor = 'rgba(0, 8, 14, 0.7)'; tc.shadowBlur = 6;
+      tc.fillStyle = 'rgba(228, 246, 252, 0.8)';
+      tc.fillText(stamp, 20, H - 18);
+      // keep a small copy on the postcard shelf in this browser
+      const pw = 320, ph = Math.max(1, Math.round(tmp.height * pw / tmp.width));
+      const pc = document.createElement('canvas'); pc.width = pw; pc.height = ph;
+      pc.getContext('2d').drawImage(tmp, 0, 0, pw, ph);
+      const se = season.charAt(0).toUpperCase() + season.slice(1);
+      const cap = se + ' · ' + months[d.getMonth()] + ' ' + d.getDate() + ' · ' + clockStr(hourNow) + ' · koi ' + fish.length;
+      try {
+        postcards.push({ img: pc.toDataURL('image/jpeg', 0.72), cap });
+        if (postcards.length > 8) postcards = postcards.slice(-8);
+        added = savePostcards();
+        renderPostcards();
+      } catch (e) { added = false; }
+      tmp.toBlob((blob) => {
+        if (!blob) { toast('Could not save the picture'); return; }
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'night-pond-' + Date.now() + '.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        toast(added ? 'Picture saved. Postcard added to the shelf.' : 'Picture saved');
+      }, 'image/png');
+    } catch (e) { toast('Could not save the picture'); }
+  });
+  btnLink.addEventListener('click', async () => {
+    activateAudio();
+    const h = pondHour();
+    const url = location.origin + location.pathname + '#s=' + seed + '&t=' + h.toFixed(2) + '&p=' + pebbles + '&f=' + fed + '&r=' + rainMode;
+    let ok = false;
+    try { await navigator.clipboard.writeText(url); ok = true; } catch (e) { ok = false; }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+      } catch (e) { ok = false; }
+    }
+    if (ok) toast('Link copied. It rebuilds this pond.');
+    else { history.replaceState(null, '', '#' + url.split('#')[1]); toast('Link is in the address bar'); }
+  });
+
+  btnFeed.addEventListener('click', () => { activateAudio(); setFeedMode(!feedMode); });
+  btnZen.addEventListener('click', () => setZen(!zen));
+  btnHelp.addEventListener('click', () => setHelp(!helpOpen));
+  btnTime.addEventListener('click', () => { activateAudio(); setTimeMode(timeMode + 1); });
+  btnPhoto.addEventListener('click', () => { activateAudio(); setPhoto(!photo); });
+  btnWatch.addEventListener('click', () => { activateAudio(); setWatch(!watchOn); });
+  btnPonds.addEventListener('click', () => setPonds(!pondsOpen));
+  document.getElementById('helpClose').addEventListener('click', () => setHelp(false));
+  helpEl.addEventListener('click', (e) => { if (e.target === helpEl) setHelp(false); });
+  document.getElementById('nameClose').addEventListener('click', closeNameDlg);
+  document.getElementById('nameSave').addEventListener('click', saveName);
+  document.getElementById('nameClear').addEventListener('click', clearName);
+  nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveName(); } });
+  nameDlg.addEventListener('click', (e) => { if (e.target === nameDlg) closeNameDlg(); });
+  document.getElementById('rippleBtn').addEventListener('click', addNote);
+  document.getElementById('rippleInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addNote(); } });
+  document.getElementById('pondsClose').addEventListener('click', () => setPonds(false));
+  pondsEl.addEventListener('click', (e) => { if (e.target === pondsEl) setPonds(false); });
+
+  // ---------- stats & hint ----------
+  function updateStats() {
+    statsEl.textContent = clockStr(hourNow) + ' · koi ' + fish.length + ' · pebbles ' + pebbles + ' · fed ' + fed;
+  }
+  function hideHint() { hint.classList.add('gone'); }
+
+  // ---------- input ----------
+  function setPointer(x, y, first) {
+    idleT = 0;
+    pointer.px = pointer.x; pointer.py = pointer.y;
+    pointer.x = x; pointer.y = y; pointer.active = true;
+    if (first) return;
+    const now = performance.now();
+    const dist = Math.hypot(pointer.x - pointer.px, pointer.y - pointer.py);
+    if (dist > 6 && now - lastStir > 110) {
+      lastStir = now;
+      addRipple(x, y, 0.7, 110 + Math.min(dist * 4, 90));
+      audio.stir(x);
+      hideHint();
+    }
+  }
+  const overlaySel = '.ui, #help, #nameDlg, #ponds, #firstGuide';
+  window.addEventListener('pointermove', (e) => {
+    if (watchOn) return;
+    if (e.target && e.target.closest && e.target.closest(overlaySel)) return;
+    setPointer(e.clientX, e.clientY, !pointer.active && (pointer.px = e.clientX, pointer.py = e.clientY, false));
+  }, { passive: true });
+  window.addEventListener('pointerdown', (e) => {
+    if (watchOn) { wakeWatch(); return; }
+    if (e.target && e.target.closest && e.target.closest(overlaySel)) return;
+    idleT = 0;
+    activateAudio();
+    setPointer(e.clientX, e.clientY, true);
+    if (photo) return;
+    if (e.shiftKey || feedMode) dropFood(e.clientX, e.clientY);
+    else {
+      scareFireflies(e.clientX, e.clientY);
+      if (!tryFrog(e.clientX, e.clientY) && !tryScareBird(e.clientX, e.clientY) && !tryCat(e.clientX, e.clientY) && !tryBigLantern(e.clientX, e.clientY) && !trySmallLantern(e.clientX, e.clientY) && !tryHouse(e.clientX, e.clientY) && !tryWish(e.clientX, e.clientY) && !pokeKoi(e.clientX, e.clientY)) addPebble(e.clientX, e.clientY);
+    }
+  }, { passive: true });
+  window.addEventListener('dblclick', (e) => {
+    if (e.target && e.target.closest && e.target.closest(overlaySel)) return;
+    if (photo) return;
+    const f = koiAt(e.clientX, e.clientY);
+    if (f) { activateAudio(); openNameDlg(f); }
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+      if (e.key === 'Escape') closeNameDlg();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (!guideEl.hidden) { if (k === 'escape' || k === 'enter') closeGuide(); return; }
+    if (watchOn) { wakeWatch(); return; }
+    idleT = 0;
+    if (k === ' ') {
+      e.preventDefault();
+      activateAudio();
+      addPebble(pointer.active ? pointer.x : W / 2, pointer.active ? pointer.y : H / 2);
+    } else if (k === 'm') {
+      activateAudio(); toggleSound();
+    } else if (k === 'f') {
+      activateAudio();
+      dropFood(pointer.active ? pointer.x : W / 2, pointer.active ? pointer.y : H / 2);
+    } else if (k === 'l') {
+      toggleLite();
+    } else if (k === 'w') {
+      activateAudio(); setWatch(!watchOn);
+    } else if (k === 'z') {
+      setZen(!zen);
+    } else if (k === 'p') {
+      setPhoto(!photo);
+    } else if (k === 't') {
+      setTimeMode(timeMode + 1);
+    } else if (k === 'h' || k === '?') {
+      setHelp(!helpOpen);
+    } else if (k === 'escape') {
+      if (helpOpen) setHelp(false);
+      else if (pondsOpen) setPonds(false);
+      else if (!nameDlg.hidden) closeNameDlg();
+      else if (photo) setPhoto(false);
+    }
+  });
+
+  // ---------- the garden around the pond ----------
+  function windAt() {
+    return clamp(0.45 + 0.3 * Math.sin(t * 0.21) + 0.25 * Math.sin(t * 0.53 + 1.3), 0, 1);
+  }
+  function koiUnderPad(f) {
+    for (const p of pads) if (Math.hypot(p.x - f.x, p.y - f.y) < p.r * 0.62) return true;
+    return false;
+  }
+
+  // bank grass and reeds
+  const bankBlades = [];
+  const reeds = [];
+  function makeBankBits() {
+    bankBlades.length = 0;
+    const n = lite ? 34 : 64;
+    for (let i = 0; i < n; i++) {
+      bankBlades.push({ x: R(0, W), h: R(6, 16), lean: R(-5, 5), phase: R(0, 6) });
+    }
+    reeds.length = 0;
+    for (const cx of [W * 0.045, W * 0.312, W * 0.676]) {
+      const k = lite ? 3 : 6;
+      for (let i = 0; i < k; i++) {
+        reeds.push({ x: cx + R(-18, 18), h: R(46, 98), lean: R(-16, 16), phase: R(0, 6), head: i % 2 === 0 });
+      }
+    }
+  }
+  // top edge of the bank at x
+  function bankEdge(x) {
+    return layout.bankY + 4 + Math.sin(x * 0.013 + 0.8) * 5 + Math.sin(x * 0.041) * 2;
+  }
+  function drawBank() {
+    const y0 = layout.bankY;
+    const g = ctx.createLinearGradient(0, y0, 0, H);
+    if (season === 'winter') { g.addColorStop(0, '#3a4a52'); g.addColorStop(1, '#141f24'); }
+    else { g.addColorStop(0, '#1a3329'); g.addColorStop(1, '#07120f'); }
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 24) ctx.lineTo(x, bankEdge(x));
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+    // a thin ice shelf along the bank when it is winter or freezing weather
+    if (icy) {
+      ctx.fillStyle = 'rgba(206, 232, 246, 0.3)';
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 24) { const y = bankEdge(x) - 14 - Math.sin(x * 0.03) * 3; if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+      for (let x = W; x >= 0; x -= 24) ctx.lineTo(x, bankEdge(x) + 2);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)'; ctx.lineWidth = 1;
+      for (let x = 40; x < W; x += 130) {
+        ctx.beginPath(); ctx.moveTo(x, bankEdge(x) - 11); ctx.lineTo(x + 30, bankEdge(x + 30) - 3); ctx.stroke();
+      }
+    }
+    if (season === 'winter') {
+      ctx.fillStyle = 'rgba(226, 242, 252, 0.5)';
+      ctx.beginPath();
+      ctx.moveTo(0, y0 + 8);
+      for (let x = 0; x <= W; x += 24) ctx.lineTo(x, bankEdge(x) + 2);
+      for (let x = W; x >= 0; x -= 24) ctx.lineTo(x, y0 + 15 + Math.sin(x * 0.02) * 3);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = season === 'winter' ? 'rgba(200, 224, 236, 0.55)' : '#2f5e44';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (const b of bankBlades) {
+      const by = bankEdge(b.x);
+      const bend = Math.sin(t * 1.3 + b.phase) * 2 + windNow * 5 + b.lean;
+      ctx.moveTo(b.x, by);
+      ctx.quadraticCurveTo(b.x + bend * 0.4, by - b.h * 0.6, b.x + bend, by - b.h);
+    }
+    ctx.stroke();
+  }
+  function drawReeds() {
+    const y0 = layout.bankY + 6;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const r of reeds) {
+      const sway = Math.sin(t * 0.9 + r.phase) * 4 + windNow * 12;
+      const tx = r.x + r.lean + sway, ty = y0 - r.h;
+      ctx.strokeStyle = season === 'winter' ? '#8a9aa2' : '#3e6b4a';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(r.x, y0); ctx.quadraticCurveTo(r.x + (r.lean + sway) * 0.25, y0 - r.h * 0.6, tx, ty); ctx.stroke();
+      if (r.head && season !== 'winter') {
+        ctx.fillStyle = season === 'autumn' ? '#7a5230' : '#5a3f28';
+        ctx.beginPath(); ctx.ellipse(tx + 1.5, ty - 5, 3, 9, (r.lean + sway) * 0.02 + 0.05, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+  function drawStones() {
+    if (W < 560) return;
+    const ys = H - 26;
+    for (let i = 0; i < 3; i++) {
+      const x = W * (0.705 + i * 0.052);
+      const yy = ys + (i % 2 ? 6 : 0);
+      ctx.fillStyle = '#39464c';
+      ctx.beginPath(); ctx.ellipse(x, yy, 19 - i * 2, 7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#5d6d73';
+      ctx.beginPath(); ctx.ellipse(x - 1, yy - 1, 16 - i * 2, 4.6, 0, 0, Math.PI * 2); ctx.fill();
+      if (season === 'winter') {
+        ctx.fillStyle = 'rgba(236, 247, 255, 0.85)';
+        ctx.beginPath(); ctx.ellipse(x - 1, yy - 3, 13 - i * 2, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+
+  // stone lantern (click to light)
+  function drawBigLantern() {
+    const x = layout.bigLX, yb = layout.bigLY;
+    const night = nightSky;
+    const lit = gardenState.lantern;
+    if (lit && !lite) {
+      const a = 0.16 + 0.22 * night;
+      const gy = layout.bankY - 6;
+      const g = ctx.createRadialGradient(x, gy, 0, x, gy, 200);
+      g.addColorStop(0, `rgba(255, 190, 100, ${a * 0.7})`);
+      g.addColorStop(0.5, `rgba(255, 170, 80, ${a * 0.25})`);
+      g.addColorStop(1, 'rgba(255, 170, 80, 0)');
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(x, gy, 210, 150, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.translate(x, yb);
+    const stone = '#5f6e74', stoneD = '#3d4a4f', stoneL = '#7b8a90';
+    ctx.fillStyle = stoneD; ctx.beginPath(); ctx.ellipse(0, -2, 24, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = stone; ctx.fillRect(-17, -10, 34, 9);
+    ctx.fillStyle = stone; ctx.fillRect(-6, -40, 12, 30);
+    ctx.fillStyle = stoneL; ctx.fillRect(-6, -40, 3, 30);
+    ctx.fillStyle = stoneD; ctx.fillRect(-17, -46, 34, 6);
+    ctx.fillStyle = stone; ctx.fillRect(-13, -66, 26, 20);
+    if (lit) {
+      const gl = 0.78 + 0.12 * Math.sin(t * 5.3) * Math.sin(t * 2.1);
+      ctx.fillStyle = `rgba(255, 226, 156, ${gl})`;
+      ctx.fillRect(-8, -62, 16, 12);
+      ctx.fillStyle = 'rgba(120, 70, 30, 0.55)';
+      ctx.fillRect(-1, -62, 2, 12); ctx.fillRect(-8, -56.5, 16, 1.4);
+      const gg = ctx.createRadialGradient(0, -56, 2, 0, -56, 78);
+      gg.addColorStop(0, `rgba(255, 214, 130, ${0.55 * gl})`);
+      gg.addColorStop(0.4, `rgba(255, 180, 90, ${0.2 * gl})`);
+      gg.addColorStop(1, 'rgba(255, 170, 80, 0)');
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = gg;
+      ctx.beginPath(); ctx.arc(0, -56, 78, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#1c2a30'; ctx.fillRect(-8, -62, 16, 12);
+      ctx.fillStyle = 'rgba(150, 190, 205, 0.18)'; ctx.fillRect(-8, -62, 16, 4);
+    }
+    ctx.fillStyle = stoneD;
+    ctx.beginPath();
+    ctx.moveTo(-23, -66); ctx.quadraticCurveTo(-14, -68, -10, -78);
+    ctx.lineTo(10, -78); ctx.quadraticCurveTo(14, -68, 23, -66);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = stone; ctx.fillRect(-11, -81, 22, 4);
+    ctx.fillStyle = stone; ctx.beginPath(); ctx.arc(0, -85, 5, 0, Math.PI * 2); ctx.fill();
+    if (season === 'winter') {
+      ctx.fillStyle = 'rgba(236, 247, 255, 0.9)';
+      ctx.beginPath(); ctx.ellipse(0, -80, 13, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(0, -84, 5, 3, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-15, -67, 8, 3, 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(15, -67, 8, 3, -0.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    if (lit && !lite) {
+      for (let i = 0; i < 5; i++) {
+        const ph = i * 1.7;
+        const a = t * (1.1 + i * 0.23) + ph;
+        const r = 24 + 10 * Math.sin(t * 0.9 + ph * 2);
+        const mx = x + Math.cos(a) * r, my = yb - 58 + Math.sin(a * 1.3) * r * 0.55;
+        const fl = 0.5 + 0.5 * Math.sin(t * 22 + ph);
+        ctx.fillStyle = `rgba(255, 244, 214, ${0.35 + 0.5 * fl})`;
+        ctx.beginPath(); ctx.ellipse(mx, my, 2.6, 1.5, a, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+  function tryBigLantern(x, y) {
+    if (Math.hypot(x - layout.bigLX, y - (layout.bigLY - 48)) > 38 * HIT) return false;
+    gardenState.lantern = !gardenState.lantern;
+    audio.spark(clamp(x / W * 2 - 1, -1, 1));
+    if (gardenState.lantern) addLog('Lit the stone lantern');
+    toast(gardenState.lantern ? 'The stone lantern is lit' : 'The stone lantern is off');
+    saveStore();
+    return true;
+  }
+
+  // the garden path of six small lanterns
+  function allLit() { return gardenState.lit.every(Boolean); }
+  function drawSmallLanterns() {
+    const yb = layout.smallY;
+    for (let i = 0; i < 6; i++) {
+      const x = layout.smallX[i];
+      const lit = gardenState.lit[i];
+      ctx.save();
+      ctx.translate(x, yb);
+      ctx.fillStyle = '#46545a'; ctx.beginPath(); ctx.ellipse(0, -1, 11, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#66767c'; ctx.fillRect(-2.5, -16, 5, 14);
+      ctx.fillStyle = '#5a696f'; ctx.fillRect(-8, -20, 16, 5);
+      ctx.fillStyle = '#6e7e84'; ctx.fillRect(-6, -31, 12, 11);
+      if (lit) {
+        ctx.fillStyle = '#ffe1a0'; ctx.fillRect(-4, -29, 8, 7);
+        if (!lite) {
+          ctx.save(); ctx.globalCompositeOperation = 'lighter';
+          const g = ctx.createRadialGradient(0, -25, 1, 0, -25, 46);
+          g.addColorStop(0, 'rgba(255, 210, 130, 0.42)');
+          g.addColorStop(1, 'rgba(255, 180, 90, 0)');
+          ctx.fillStyle = g; ctx.fillRect(-46, -71, 92, 92);
+          ctx.restore();
+        }
+      } else {
+        ctx.fillStyle = '#22323a'; ctx.fillRect(-4, -29, 8, 7);
+      }
+      ctx.fillStyle = '#4e5d63';
+      ctx.beginPath(); ctx.moveTo(-10, -31); ctx.lineTo(-5, -37); ctx.lineTo(5, -37); ctx.lineTo(10, -31); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#7b8a90'; ctx.beginPath(); ctx.arc(0, -39, 2.4, 0, Math.PI * 2); ctx.fill();
+      if (season === 'winter') {
+        ctx.fillStyle = 'rgba(236, 247, 255, 0.9)';
+        ctx.beginPath(); ctx.ellipse(0, -37.5, 6, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (allLit()) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createLinearGradient(0, layout.bankY - 120, 0, H);
+      g.addColorStop(0, 'rgba(255, 180, 90, 0)');
+      g.addColorStop(1, `rgba(255, 190, 100, ${0.10 + 0.10 * nightSky})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, layout.bankY - 120, W, 120 + layout.bankH);
+      ctx.restore();
+    }
+  }
+  function trySmallLantern(x, y) {
+    // pick the lantern nearest to the pointer
+    let i = -1, best = 22 * HIT;
+    for (let j = 0; j < 6; j++) {
+      const d = Math.hypot(x - layout.smallX[j], y - (layout.smallY - 18));
+      if (d < best) { best = d; i = j; }
+    }
+    if (i < 0) return false;
+    const lx = layout.smallX[i];
+    gardenState.lit[i] = !gardenState.lit[i];
+    audio.spark(clamp(lx / W * 2 - 1, -1, 1));
+    saveStore();
+    if (allLit()) {
+      toast('All the garden lanterns are lit');
+      addLog('All the garden lanterns are lit');
+      award('garden');
+    } else {
+      const n = gardenState.lit.filter(Boolean).length;
+      toast(gardenState.lit[i] ? 'Garden lantern lit (' + n + ' of 6)' : 'Garden lantern off (' + n + ' of 6)');
+    }
+    return true;
+  }
+
+  // bench and the night cat (click the cat to pet it)
+  const cat = { a: 0, bliss: 0, k: 0, dir: 0, rest: 0, went: false };
+  function catPos() {
+    const bx = layout.benchX + 6, by = layout.benchY - 33, rx = W * 0.312 - 44, ry = bankEdge(W * 0.312 - 44) + 2;
+    return { x: lerp(bx, rx, cat.k), y: lerp(by, ry, cat.k * cat.k) };
+  }
+  function updateCat(dt) {
+    const want = (nightSky > 0.55 && rainI < 0.55) ? 1 : 0;
+    cat.a += (want - cat.a) * Math.min(1, dt * 0.9);
+    if (cat.bliss > 0) cat.bliss -= dt;
+    if (cat.a < 0.5) return;
+    // when the pond is left alone for a while, the cat walks to the reeds and back
+    if (cat.dir === 0) {
+      if (cat.rest > 0) { cat.rest -= dt; return; }
+      if (cat.k >= 1) cat.dir = -1;
+      else if (idleT >= 40) { cat.dir = 1; if (!cat.went) { cat.went = true; addLog('The cat wandered to the reeds'); } }
+      else return;
+    } else if (cat.dir === 1) {
+      cat.k = Math.min(1, cat.k + dt / 7);
+      if (cat.k >= 1) { cat.dir = 0; cat.rest = rand(45, 75); }
+    } else {
+      cat.k = Math.max(0, cat.k - dt / 7);
+      if (cat.k <= 0) { cat.dir = 0; cat.rest = rand(30, 60); }
+    }
+  }
+  function tryCat(x, y) {
+    if (cat.a < 0.5) return false;
+    const p = catPos();
+    if (Math.hypot(x - p.x, y - (p.y - 16)) > 32 * HIT) return false;
+    cat.bliss = 3.2;
+    audio.purr(clamp(p.x / W * 2 - 1, -1, 1));
+    toast('The cat purrs');
+    addLog('Pet the cat');
+    award('cat');
+    return true;
+  }
+  function drawBench() {
+    const bx = layout.benchX, by = layout.benchY;
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.fillStyle = '#3d2c20';
+    ctx.fillRect(-36, -22, 5, 22); ctx.fillRect(31, -22, 5, 22);
+    ctx.fillRect(-36, -44, 5, 26); ctx.fillRect(31, -44, 5, 26);
+    ctx.fillStyle = '#5a4130';
+    ctx.fillRect(-40, -50, 80, 6);
+    ctx.fillRect(-36, -40, 72, 5);
+    ctx.fillStyle = '#4a3426';
+    for (let i = -3; i <= 3; i++) ctx.fillRect(i * 10 - 1, -44, 3, 26);
+    ctx.fillStyle = '#6b4c36';
+    ctx.fillRect(-40, -24, 80, 7);
+    ctx.fillStyle = 'rgba(255, 226, 190, 0.14)';
+    ctx.fillRect(-40, -24, 80, 2);
+    if (season === 'winter') {
+      ctx.fillStyle = 'rgba(236, 247, 255, 0.88)';
+      ctx.beginPath(); ctx.ellipse(0, -50, 40, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-10, -59, 22, 5, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    if (cat.a > 0.02) {
+      const p = catPos();
+      ctx.save();
+      ctx.globalAlpha = cat.a;
+      ctx.translate(p.x, p.y + (1 - cat.a) * 10);
+      ctx.strokeStyle = '#39424b'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(11, 2); ctx.quadraticCurveTo(24, 2, 22, -10 + Math.sin(t * 1.4) * 3); ctx.stroke();
+      ctx.fillStyle = '#46515b';
+      ctx.beginPath(); ctx.ellipse(0, -6, 13, 15, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(210, 224, 232, 0.35)';
+      ctx.beginPath(); ctx.ellipse(2, -6, 6, 11, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#4d5964';
+      ctx.beginPath(); ctx.arc(2, -24, 9.5, 0, Math.PI * 2); ctx.fill();
+      for (const ex of [-5, 8]) {
+        ctx.beginPath(); ctx.moveTo(ex - 4, -29); ctx.lineTo(ex, -39); ctx.lineTo(ex + 4, -29); ctx.closePath(); ctx.fill();
+      }
+      if (cat.bliss > 0) {
+        ctx.strokeStyle = '#ffcf7a'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(-1.5, -24, 2, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+        ctx.beginPath(); ctx.arc(6, -24, 2, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+      } else {
+        ctx.fillStyle = '#ffd47e';
+        ctx.beginPath(); ctx.arc(-1.5, -24, 1.5, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(6, -24, 1.5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  // tea house window on the right edge (click its window to turn the lamp on or off)
+  function houseWinRect() {
+    return { x: layout.houseX + 26, y: layout.houseY + 80, w: 58, h: 44 };
+  }
+  function tryHouse(x, y) {
+    const wr = houseWinRect(), m = 10 * HIT;
+    if (x < wr.x - m || x > wr.x + wr.w + m || y < wr.y - m || y > wr.y + wr.h + m) return false;
+    gardenState.lamp = !gardenState.lamp;
+    audio.spark(clamp(x / W * 2 - 1, -1, 1));
+    toast(gardenState.lamp ? 'The tea house lamp is on' : 'The tea house lamp is off');
+    saveStore();
+    return true;
+  }
+  function drawTeaHouse() {
+    const hx = layout.houseX, hy = layout.houseY;
+    const on = gardenState.lamp;
+    const night = nightSky;
+    const wr = houseWinRect();
+    if (on && !lite) {
+      const wx = wr.x + wr.w / 2, wy = wr.y + wr.h / 2;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(wx, wy, 4, wx, wy, 230);
+      g.addColorStop(0, `rgba(255, 200, 120, ${0.36 + 0.18 * night})`);
+      g.addColorStop(0.45, `rgba(255, 170, 90, ${0.10 + 0.06 * night})`);
+      g.addColorStop(1, 'rgba(255, 160, 80, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(wx, wy, 230, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    ctx.save();
+    const wallG = ctx.createLinearGradient(hx, 0, W, 0);
+    wallG.addColorStop(0, '#221a14'); wallG.addColorStop(1, '#17120e');
+    ctx.fillStyle = wallG;
+    ctx.fillRect(hx, hy + 60, W - hx, 82);
+    ctx.strokeStyle = 'rgba(80, 60, 44, 0.55)'; ctx.lineWidth = 2;
+    for (let x = hx + 8; x < W; x += 14) {
+      ctx.beginPath(); ctx.moveTo(x, hy + 62); ctx.lineTo(x, hy + 140); ctx.stroke();
+    }
+    ctx.fillStyle = '#1d2c36';
+    ctx.beginPath();
+    ctx.moveTo(hx - 20, hy + 64);
+    ctx.quadraticCurveTo(hx - 8, hy + 52, hx + 8, hy + 26);
+    ctx.lineTo(W + 6, hy + 22);
+    ctx.lineTo(W + 6, hy + 64);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(120, 160, 180, 0.22)'; ctx.lineWidth = 1.5;
+    for (let k = 0; k < 3; k++) {
+      const yy = hy + 32 + k * 10;
+      ctx.beginPath(); ctx.moveTo(hx + 2 + k * 4, yy); ctx.lineTo(W + 4, yy - 2); ctx.stroke();
+    }
+    ctx.fillStyle = '#2c3f4c';
+    ctx.fillRect(hx - 22, hy + 62, W - hx + 26, 5);
+    if (on) {
+      const wg = ctx.createLinearGradient(wr.x, wr.y, wr.x, wr.y + wr.h);
+      wg.addColorStop(0, '#fff0c4'); wg.addColorStop(0.5, '#ffd88e'); wg.addColorStop(1, '#ffb964');
+      ctx.fillStyle = wg;
+    } else {
+      ctx.fillStyle = '#16242c';
+    }
+    ctx.fillRect(wr.x, wr.y, wr.w, wr.h);
+    ctx.strokeStyle = '#2a1d14'; ctx.lineWidth = 4;
+    ctx.strokeRect(wr.x, wr.y, wr.w, wr.h);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 1; i < 4; i++) { const x = wr.x + (i * wr.w) / 4; ctx.moveTo(x, wr.y); ctx.lineTo(x, wr.y + wr.h); }
+    for (let i = 1; i < 3; i++) { const y = wr.y + (i * wr.h) / 3; ctx.moveTo(wr.x, y); ctx.lineTo(wr.x + wr.w, y); }
+    ctx.stroke();
+    if (season === 'winter') {
+      ctx.fillStyle = 'rgba(236, 247, 255, 0.9)';
+      ctx.beginPath();
+      ctx.moveTo(hx - 10, hy + 62);
+      ctx.quadraticCurveTo(hx + 40, hy + 36, W, hy + 22);
+      ctx.lineTo(W, hy + 30);
+      ctx.quadraticCurveTo(hx + 40, hy + 46, hx - 4, hy + 64);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // wind chime in the top-left corner
+  const CHIME_X = 62, CHIME_Y = 28;
+  const chime = { ringIn: 2 };
+  function updateChime(dt) {
+    chime.ringIn -= dt;
+    if (chime.ringIn <= 0) {
+      chime.ringIn = rand(1.4, 4.2);
+      if (windNow > 0.42) audio.chime(clamp(CHIME_X / W * 2 - 1, -1, 1));
+    }
+  }
+  function drawChime() {
+    const bx = CHIME_X, by = CHIME_Y;
+    const ang = windNow * (0.16 + 0.1 * Math.sin(t * 2.1)) + Math.sin(t * 0.7) * 0.02;
+    ctx.save();
+    ctx.strokeStyle = '#3b2a1e';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(-6, 46); ctx.quadraticCurveTo(46, 30, 128, 14); ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(38, 31); ctx.quadraticCurveTo(52, 12, 76, 6); ctx.stroke();
+    ctx.fillStyle = season === 'winter' ? 'rgba(235,248,255,0.75)' : '#2f6a4a';
+    for (const L of [[86, 9, -0.5], [110, 12, 0.4], [66, 7, 0.2], [22, 22, -0.3], [122, 10, 0.9]]) {
+      ctx.save();
+      ctx.translate(L[0], L[1]);
+      ctx.rotate(L[2]);
+      ctx.beginPath(); ctx.ellipse(0, 0, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(ang);
+    ctx.strokeStyle = 'rgba(214, 220, 224, 0.7)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 40); ctx.stroke();
+    ctx.fillStyle = '#6b4a2c';
+    ctx.beginPath(); ctx.ellipse(0, 42, 15, 4, 0, 0, Math.PI * 2); ctx.fill();
+    const tubes = [[-14, 30], [-7, 38], [0, 46], [7, 40], [14, 32]];
+    for (const [tx, tl] of tubes) {
+      ctx.strokeStyle = 'rgba(214, 220, 224, 0.5)';
+      ctx.beginPath(); ctx.moveTo(tx, 44); ctx.lineTo(tx, 50); ctx.stroke();
+      const off = Math.sin(t * 2.4 + tx) * 1.2 * windNow;
+      ctx.fillStyle = '#c9d2d8';
+      ctx.fillRect(tx - 2 + off * 0.4, 50, 4, tl);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.fillRect(tx - 2 + off * 0.4, 50, 1.2, tl);
+    }
+    ctx.fillStyle = '#7a5a36';
+    ctx.beginPath(); ctx.arc(Math.sin(t * 2.4) * 1.6 * windNow, 62, 3.4, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // clouds that pass in front of the moon
+  const clouds = [];
+  function makeClouds() {
+    clouds.length = 0;
+    const n = lite ? 2 : 4;
+    for (let i = 0; i < n; i++) {
+      const s = R(0.8, 1.5);
+      const puffs = [];
+      const k = lite ? 3 : 5;
+      for (let j = 0; j < k; j++) puffs.push({ dx: R(-56, 56) * s, dy: R(-9, 9) * s, rx: R(34, 56) * s, ry: R(14, 24) * s });
+      clouds.push({ x: R(0, W), y: R(H * 0.05, H * 0.42), s, sp: R(5, 14), puffs });
+    }
+  }
+  function updateClouds(dt) {
+    for (const c of clouds) {
+      if (!lite) c.x += c.sp * (0.55 + 0.8 * windNow) * dt;
+      if (c.x > W + 90 * c.s) c.x = -90 * c.s;
+    }
+    const mx = W * 0.78, my = H * 0.2, mr = Math.min(W, H) * 0.075;
+    let cover = 0;
+    for (const c of clouds) {
+      const covX = clamp((70 * c.s + mr - Math.abs(c.x - mx)) / (60 * c.s), 0, 1);
+      const covY = clamp((26 * c.s + mr - Math.abs(c.y - my)) / (30 * c.s), 0, 1);
+      cover = Math.max(cover, covX * covY);
+    }
+    moonCover += (cover - moonCover) * Math.min(1, dt * 1.1);
+  }
+  function drawClouds() {
+    if (!clouds.length) return;
+    const day = 1 - nightSky;
+    for (const c of clouds) {
+      const near = clamp(1 - Math.abs(c.x - W * 0.78) / (110 * c.s), 0, 1);
+      const a = 0.12 + 0.26 * day + 0.14 * near;
+      for (const p of c.puffs) {
+        const x = c.x + p.dx, y = c.y + p.dy;
+        const R0 = Math.max(p.rx, p.ry);
+        const g = ctx.createRadialGradient(x, y, 0, x, y, R0);
+        g.addColorStop(0, `rgba(214, 232, 242, ${a})`);
+        g.addColorStop(0.6, `rgba(198, 220, 234, ${a * 0.55})`);
+        g.addColorStop(1, 'rgba(198, 220, 234, 0)');
+        ctx.save();
+        ctx.translate(x, y); ctx.scale(1, p.ry / p.rx); ctx.translate(-x, -y);
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, R0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  // shooting stars (click one to make a wish)
+  const meteors = [];
+  let meteorTimer = 4;
+  function updateMeteors(dt) {
+    meteorTimer -= dt;
+    if (meteorTimer <= 0) {
+      if (nightSky > 0.6 && rainI < 0.35 && meteors.length < (SHOWER ? 4 : 2)) {
+        meteorTimer = SHOWER ? rand(0.9, 2.8) : rand(5, 14);
+        if (SHOWER && !showerTold) { showerTold = true; toast(SHOWER.name + ' fall tonight. Click one to make a wish.'); }
+        const ang = Math.PI - rand(0.35, 0.75);
+        const sp = rand(340, 460);
+        meteors.push({
+          x: rand(W * 0.3, W * 0.95), y: rand(H * 0.03, H * 0.3),
+          vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+          dist: 0, len: rand(320, 440), wished: false,
+        });
+      } else meteorTimer = 1.5;
+    }
+    for (let i = meteors.length - 1; i >= 0; i--) {
+      const m = meteors[i];
+      const step = Math.hypot(m.vx, m.vy) * dt;
+      m.x += m.vx * dt; m.y += m.vy * dt; m.dist += step;
+      if (m.dist >= m.len) meteors.splice(i, 1);
+    }
+  }
+  function drawMeteors() {
+    for (const m of meteors) {
+      const k = m.dist / m.len;
+      const a = Math.sin(Math.PI * k);
+      const sp = Math.hypot(m.vx, m.vy) || 1;
+      const ux = m.vx / sp, uy = m.vy / sp;
+      const tl = Math.min(96, 12 + m.dist * 0.5);
+      const g = ctx.createLinearGradient(m.x, m.y, m.x - ux * tl, m.y - uy * tl);
+      g.addColorStop(0, `rgba(240, 250, 255, ${0.9 * a})`);
+      g.addColorStop(0.35, `rgba(200, 235, 255, ${0.45 * a})`);
+      g.addColorStop(1, 'rgba(200, 235, 255, 0)');
+      ctx.save();
+      ctx.strokeStyle = g; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x - ux * tl, m.y - uy * tl); ctx.stroke();
+      ctx.shadowColor = `rgba(190, 230, 255, ${0.9 * a})`;
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = `rgba(250, 252, 255, ${a})`;
+      ctx.beginPath(); ctx.arc(m.x, m.y, 2.8, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+  function tryWish(x, y) {
+    for (const m of meteors) {
+      if (m.wished) continue;
+      const k = m.dist / m.len;
+      if (k < 0.08 || k > 0.92) continue;
+      if (Math.hypot(x - m.x, y - m.y) > 52 * HIT) continue;
+      m.wished = true;
+      audio.wish(clamp(m.x / W * 2 - 1, -1, 1));
+      toast('You made a wish');
+      addLog('Made a wish on a falling star');
+      award('wish');
+      return true;
+    }
+    return false;
+  }
+
+  // the heron: lands at dawn or dusk, the koi hide, then it flies off
+  const heron = { state: 'away', timer: 14, stay: 0, leave: 0, arrive: 0, dir: 1 };
+  function heronWindow() { return (hourNow >= 5 && hourNow < 7.6) || (hourNow >= 18.2 && hourNow < 20.4); }
+  function heronHere() { return heron.state === 'here'; }
+  function updateHeron(dt) {
+    if (heron.state === 'away') {
+      heron.timer -= dt;
+      if (heron.timer <= 0) {
+        if (heronWindow() && rainI < 0.4) {
+          heron.state = 'here'; heron.stay = rand(52, 68); heron.arrive = 0;
+          addLog('A heron landed on the rock');
+          toast('A heron is here. The koi hide under the pads.');
+        } else heron.timer = rand(3, 7);
+      }
+    } else if (heron.state === 'here') {
+      heron.arrive = Math.min(1, heron.arrive + dt / 0.6);
+      heron.stay -= dt;
+      if (heron.stay <= 0 || !heronWindow() || rainI > 0.5) {
+        heron.state = 'leaving'; heron.leave = 0; heron.dir = Math.random() < 0.5 ? -1 : 1;
+      }
+    } else {
+      heron.leave += dt / 1.9;
+      if (heron.leave >= 1) { heron.state = 'away'; heron.timer = rand(16, 34); }
+    }
+  }
+  function drawHeronRock() {
+    const x = layout.rockX, y = layout.rockY;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 8, 12, 0.3)';
+    ctx.beginPath(); ctx.ellipse(x + 5, y + 10, 34, 13, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3f4d53';
+    ctx.beginPath(); ctx.ellipse(x + 2, y + 6, 30, 12, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#5d6d73';
+    ctx.beginPath(); ctx.ellipse(x - 2, y - 2, 27, 12, -0.08, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(150, 172, 182, 0.35)';
+    ctx.beginPath(); ctx.ellipse(x - 8, y - 6, 14, 5, -0.1, 0, Math.PI * 2); ctx.fill();
+    if (season === 'winter') {
+      ctx.fillStyle = 'rgba(236, 247, 255, 0.9)';
+      ctx.beginPath(); ctx.ellipse(x - 3, y - 8, 20, 6, -0.05, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+  function drawHeron() {
+    if (heron.state === 'away') return;
+    const x = layout.rockX, y = layout.rockY - 10;
+    let ox = 0, oy = 0, fly = 0;
+    if (heron.state === 'here') oy = -(1 - heron.arrive) * 26;
+    else { fly = heron.leave; ox = heron.dir * fly * 280; oy = -fly * 190 - Math.sin(Math.PI * fly) * 24; }
+    ctx.save();
+    ctx.translate(x + ox, y + oy);
+    if (fly > 0) {
+      const flap = Math.sin(t * 15) * 0.6;
+      ctx.fillStyle = '#93a7b6';
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(0, -24);
+        ctx.quadraticCurveTo(-22, -34 + side * 10, -44, -22 + side * (26 + flap * 20));
+        ctx.quadraticCurveTo(-20, -18 + side * 12, 4, -20);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = '#a9bcc9';
+      ctx.beginPath(); ctx.ellipse(0, -22, 18, 6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#a9bcc9'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-14, -24); ctx.quadraticCurveTo(-34, -30, -44, -24); ctx.stroke();
+      ctx.fillStyle = '#d8e2e8';
+      ctx.beginPath(); ctx.arc(-46, -24, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#d8a24a';
+      ctx.beginPath(); ctx.moveTo(-50, -26); ctx.lineTo(-64, -22); ctx.lineTo(-50, -21); ctx.fill();
+      ctx.restore();
+      return;
+    }
+    ctx.strokeStyle = '#7b8a6a'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-4, -24); ctx.lineTo(-5, 0); ctx.moveTo(5, -24); ctx.lineTo(6, 0); ctx.stroke();
+    ctx.fillStyle = '#8fa3b3';
+    ctx.beginPath(); ctx.ellipse(0, -34, 16, 12, 0.25, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#a9bcc9';
+    ctx.beginPath(); ctx.ellipse(4, -36, 11, 7, 0.25, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#697c8c';
+    ctx.beginPath(); ctx.ellipse(4, -32, 12, 7, 0.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#a4b7c5'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-10, -38);
+    ctx.quadraticCurveTo(-22, -50, -16, -62);
+    ctx.quadraticCurveTo(-12, -70, -20, -74);
+    ctx.stroke();
+    ctx.fillStyle = '#d3dde4';
+    ctx.beginPath(); ctx.arc(-21, -74, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#39424b'; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(-16, -76); ctx.lineTo(-4, -83); ctx.stroke();
+    ctx.fillStyle = '#d9a44b';
+    ctx.beginPath(); ctx.moveTo(-26, -75); ctx.lineTo(-48, -70); ctx.lineTo(-26, -71); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#141c22';
+    ctx.beginPath(); ctx.arc(-23, -75, 1.3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // ---------- postcard shelf (kept in this browser) ----------
+  const PC_KEY = 'nightpond.postcards.v1';
+  let postcards = (() => {
+    const a = readJson(PC_KEY);
+    return Array.isArray(a) ? a.filter((p) => p && typeof p.img === 'string' && typeof p.cap === 'string').slice(-8) : [];
+  })();
+  function savePostcards() {
+    try { localStorage.setItem(PC_KEY, JSON.stringify(postcards)); return true; } catch (e) { return false; }
+  }
+  function downloadUrl(url, name) {
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  // a postcard file for the phone share sheet, or null when sharing is not available
+  function postcardFile(dataUrl) {
+    try {
+      const bin = atob((dataUrl.split(',')[1]) || '');
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const file = new File([arr], 'night-pond-postcard.jpg', { type: 'image/jpeg' });
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) return file;
+    } catch (e) { /* share not available */ }
+    return null;
+  }
+  function renderPostcards() {
+    const el = document.getElementById('pcList');
+    if (!el) return;
+    el.textContent = '';
+    if (!postcards.length) {
+      const li = document.createElement('li');
+      const s = document.createElement('span'); s.textContent = 'No postcards yet. Press the picture button to keep one.';
+      li.appendChild(s); el.appendChild(li);
+      return;
+    }
+    for (const p of postcards.slice().reverse()) {
+      const li = document.createElement('li'); li.className = 'pc-row';
+      const img = document.createElement('img'); img.src = p.img; img.alt = p.cap;
+      const cap = document.createElement('span'); cap.className = 'pc-cap'; cap.textContent = p.cap;
+      const save = document.createElement('button'); save.type = 'button'; save.className = 'dlg-btn'; save.textContent = 'Save';
+      save.addEventListener('click', () => downloadUrl(p.img, 'night-pond-postcard.jpg'));
+      const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'dlg-btn'; rm.textContent = 'Remove';
+      rm.addEventListener('click', () => { postcards = postcards.filter((x) => x !== p); savePostcards(); renderPostcards(); });
+      li.append(img, cap, save);
+      const file = postcardFile(p.img);
+      if (file) {
+        const sh = document.createElement('button'); sh.type = 'button'; sh.className = 'dlg-btn'; sh.textContent = 'Share';
+        sh.addEventListener('click', () => { navigator.share({ files: [file], title: 'Night Pond', text: p.cap }).catch(() => {}); });
+        li.append(sh);
+      }
+      li.append(rm); el.appendChild(li);
+    }
+  }
+
+  // ---------- ripple notes (float on the water, kept in this browser) ----------
+  function renderNotes() {
+    const el = document.getElementById('rippleList');
+    if (!el) return;
+    el.textContent = '';
+    if (!notes.length) {
+      const li = document.createElement('li');
+      const s = document.createElement('span'); s.textContent = 'No notes on the water yet.';
+      li.appendChild(s); el.appendChild(li);
+      return;
+    }
+    for (const n of notes.slice().reverse()) {
+      const li = document.createElement('li');
+      const a = document.createElement('span'); a.textContent = '\u201c' + n.text + '\u201d';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'dlg-btn'; b.textContent = 'Remove';
+      b.addEventListener('click', () => { notes = notes.filter((x) => x !== n); saveStore(); renderNotes(); });
+      li.append(a, b); el.appendChild(li);
+    }
+  }
+  function addNote() {
+    const inp = document.getElementById('rippleInput');
+    const text = (inp.value || '').trim().slice(0, 60);
+    if (!text) { toast('Write a few words first'); return; }
+    notes.push({ text, x: rand(0.2, 0.72), y: rand(0.3, 0.6) });
+    if (notes.length > 3) notes = notes.slice(-3);
+    inp.value = '';
+    saveStore(); renderNotes();
+    audio.plop(W / 2);
+    toast('Your note floats on the water');
+  }
+  function drawNotes() {
+    if (!notes.length) return;
+    ctx.save();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'italic 500 15px Georgia, "Times New Roman", serif';
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i];
+      const x = n.x * W + Math.sin(t * 0.22 + i * 2.1) * 10;
+      const y = n.y * H + Math.cos(t * 0.17 + i * 1.3) * 5;
+      const a = 0.5 + 0.22 * Math.sin(t * 0.55 + i * 1.7);
+      ctx.shadowColor = 'rgba(4, 18, 26, 0.85)'; ctx.shadowBlur = 8;
+      ctx.fillStyle = `rgba(232, 244, 238, ${a})`;
+      ctx.fillText(n.text, x, y);
+    }
+    ctx.restore();
+  }
+
+  // ---------- koi family wall and shared visitor record ----------
+  function renderFamily() {
+    const el = document.getElementById('familyList');
+    if (!el) return;
+    el.textContent = '';
+    const named = [];
+    for (const f of fish) if (f.name) named.push(f);
+    if (!named.length && !family.length) {
+      const li = document.createElement('li');
+      const s = document.createElement('span'); s.textContent = 'No named koi yet. Double-tap a koi to name it. A named koi retires after 21 days.';
+      li.appendChild(s); el.appendChild(li);
+      return;
+    }
+    for (const f of named) {
+      const li = document.createElement('li');
+      const a = document.createElement('span'); a.textContent = f.name;
+      const b = document.createElement('span'); b.textContent = ageText(f.born) + ' · in the pond';
+      li.append(a, b); el.appendChild(li);
+    }
+    for (const f of family.slice().reverse()) {
+      const li = document.createElement('li');
+      const a = document.createElement('span'); a.textContent = f.name;
+      const b = document.createElement('span'); b.textContent = 'lived ' + f.days + ' days · retired';
+      li.append(a, b); el.appendChild(li);
+    }
+  }
+  const { rec: visitRecord } = AfterDark.visit('pond');
+  function updateSky() {
+    const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    set('skyMoon', MOON.name + ' (' + Math.round(MOON.illum * 100) + '% lit)');
+    set('skySun', SUN.real ? AfterDark.clockStr(SUN.rise) + ' up, ' + AfterDark.clockStr(SUN.set) + ' down' : 'fixed hours (use live weather for real times)');
+    set('skyShower', SHOWER ? SHOWER.name + ' tonight' : 'none tonight');
+    set('skyNights', visitRecord.nights.length + (visitRecord.nights.length === 1 ? ' night' : ' nights'));
+  }
+
+  // ---------- frame ----------
+  function update(dt) {
+    idleT += dt;
+    icy = isIcy();
+    if (watchOn) {
+      watchT += dt;
+      if (watchT > WATCH_LEN - 8) watchFade.classList.add('on');
+      if (watchT >= WATCH_LEN && running) {
+        running = false;
+        cancelAnimationFrame(rafId);
+        if (audio.ac && audio.ac.state === 'running') { const p = audio.ac.suspend(); if (p && p.catch) p.catch(() => {}); }
+      }
+    }
+    if (gardenState.lamp && hourNow >= 1 && hourNow < 5 && idleT > 15) {
+      const d = new Date(), key = d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate();
+      if (lampOutNight !== key) {
+        lampOutNight = key;
+        gardenState.lamp = false;
+        addLog('The tea house lamp went out for the night');
+        toast('The tea house lamp went out for the night');
+      }
+    }
+    pondNow = (pondNow + dt * cycleRate / 60) % 24;
+    hourNow = pondHour();
+    restNow = restFactor(skyHourOf(hourNow));
+    pal = pondPal();
+    nightSky = pal.fire;
+    if (rainI > 0.01) {
+      const k = Math.min(1.3, rainI) * 0.45;
+      pal.c0 = mixRgb(pal.c0, [38, 52, 64], k);
+      pal.c1 = mixRgb(pal.c1, [30, 44, 56], k);
+      pal.c2 = mixRgb(pal.c2, [12, 20, 28], k);
+      pal.fire *= 1 - 0.7 * rainI;
+      pal.glow *= 1 - 0.35 * rainI;
+    }
+
+    windNow += (windAt() - windNow) * Math.min(1, dt * 1.5);
+    updateClouds(dt);
+    updateMeteors(dt);
+    updateCat(dt);
+    updateHeron(dt);
+    updateChime(dt);
+
+    updateFood(dt);
+    for (const f of fish) updateKoi(f, dt);
+    updateRipples(dt);
+    updateFireflies(dt);
+    updateFrog(dt);
+    updateBirds(dt);
+    updatePetals(dt);
+    updateSeason(dt);
+    updateRain(dt);
+    audio.tick(dt, pondPal().fire, rainI, windNow);
+
+    statsTimer -= dt;
+    if (statsTimer <= 0) {
+      statsTimer = 0.3;
+      updateStats();
+      if (rainI > 0.5) award('rain');
+      if (rainI < 0.3 && pondPal().fire > 0.8) award('moon');
+      if (fish.length >= KOI_MAX) award('koi12');
+    }
+  }
+
+  function render() {
+    const light = 1 - pal.fire;
+    const trailAlpha = frog.hop < 1 ? 0.85 : 0.2 + 0.08 * light; // a strong fade while the frog hops hides its ghost trail
+
+    // fade toward the current water colours (leaves soft trails)
+    const fade = ctx.createRadialGradient(W * 0.5, H * 0.42, 0, W * 0.5, H * 0.5, Math.max(W, H) * 0.78);
+    fade.addColorStop(0, rgba(pal.c0, trailAlpha));
+    fade.addColorStop(0.45, rgba(pal.c1, trailAlpha));
+    fade.addColorStop(1, rgba(pal.c2, trailAlpha));
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, W, H);
+
+    if (!lite) { drawCaustics(); drawSunbeams(); }
+    drawNightSky();
+    drawMeteors();
+    drawClouds();
+    drawHeronRock();
+    for (const f of fish) { if (!(heronHere() && koiUnderPad(f))) drawKoi(f); }
+    for (const p of pads) drawPad(p);
+    drawPetals();
+    drawRipples();
+    drawNotes();
+    drawFood();
+    drawFrog();
+    drawBirds();
+    if (!lite) drawDragonflies();
+    drawFireflies();
+    drawSeason();
+    drawBank();
+    drawReeds();
+    drawStones();
+    drawBench();
+    drawSmallLanterns();
+    drawBigLantern();
+    drawTeaHouse();
+    drawChime();
+    drawHeron();
+    if (moonCover > 0.01) {
+      ctx.fillStyle = `rgba(2, 10, 18, ${0.26 * moonCover * nightSky})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    drawRain();
+  }
+
+  function frame(now) {
+    if (!running) return;
+    const dt = Math.min((now - lastNow) / 1000, 0.05);
+    lastNow = now; t += dt;
+    update(dt);
+    render();
+    rafId = requestAnimationFrame(frame);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      running = false;
+      cancelAnimationFrame(rafId);
+      if (audio.ac && audio.ac.state === 'running') {
+        const p = audio.ac.suspend();
+        if (p && p.catch) p.catch(() => {});
+      }
+    } else if (!running) {
+      running = true;
+      lastNow = performance.now();
+      rafId = requestAnimationFrame(frame);
+      if (soundOn) activateAudio();
+    }
+  });
+
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { resize(); }, 160);
+  });
+
+  // ---------- start ----------
+  resize();
+  makePads();
+  frog.pad = pads[0];
+  makeFireflies();
+  makeDragonflies();
+  makeSeasonBits();
+  makeClouds();
+  const n0 = koiTarget();
+  for (let i = 0; i < n0; i++) fish.push(makeKoi(i));
+  for (let i = 0; i < fish.length; i++) {
+    fish[i].name = koiNames[i] || '';
+    fish[i].born = koiBorn[i] || Date.now();
+    koiBorn[i] = fish[i].born;
+  }
+  // a named koi retires after 21 days and leaves its name in the family list
+  let familyChanged = false;
+  for (let i = 0; i < fish.length; i++) {
+    const f = fish[i];
+    if (!f.name || Date.now() - f.born < 21 * 86400000) continue;
+    const days = Math.floor((Date.now() - f.born) / 86400000);
+    family.push({ name: f.name, days });
+    if (family.length > 8) family = family.slice(-8);
+    fish[i] = makeKoi(i);
+    fish[i].name = ''; fish[i].born = Date.now();
+    koiNames[i] = ''; koiBorn[i] = fish[i].born;
+    familyChanged = true;
+    addLog('Koi ' + f.name + ' retired after ' + days + ' days. A new koi took its place.');
+  }
+  if (familyChanged) saveStore();
+  applyGrowth();
+  refreshFeedButton();
+  refreshSoundButton();
+  refreshGentleButton();
+  setRainMode(rainMode);
+  if (rainMode === 'live') fetchLiveWeather();
+  updateStats();
+  if (window.matchMedia && matchMedia('(pointer: coarse)').matches) {
+    hint.innerHTML = 'move to stir &middot; tap for a pebble &middot; Feed button feeds';
+  }
+  setTimeout(hideHint, 9000);
+  renderFamily();
+  renderPostcards();
+  renderNotes();
+  AfterDark.registerSW();
+
+  // first visit: show four short tips
+  const guideEl = document.getElementById('firstGuide');
+  try { if (localStorage.getItem('afterdark.guide.pond') !== '1') guideEl.hidden = false; } catch (e) { /* ignore */ }
+  function closeGuide() {
+    guideEl.hidden = true;
+    try { localStorage.setItem('afterdark.guide.pond', '1'); } catch (e) { /* ignore */ }
+  }
+  document.getElementById('guideOk').addEventListener('click', closeGuide);
+  guideEl.addEventListener('click', (e) => { if (e.target === guideEl) closeGuide(); });
+  if (AfterDark.followWeather() && !wxNow && rainMode !== 'live') {
+    AfterDark.fetchWeather().then((w) => { wxNow = w; refreshSun(); updateSky(); }).catch(() => {});
+  }
+
+  running = true;
+  lastNow = performance.now();
+  rafId = requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

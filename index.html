@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>After Dark — small living scenes</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%230d3c4e'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%23ff8a3d'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#04121a">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+  :root {
+    --bg0: #04121a;
+    --bg1: #0a2430;
+    --bg2: #123540;
+    --ink: #e4f4f8;
+    --soft: rgba(190, 232, 240, .72);
+    --faint: rgba(160, 215, 228, .5);
+    --line: rgba(170, 220, 235, .18);
+    --warm: #ffd48a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background:
+      radial-gradient(1100px 620px at 82% 8%, rgba(120, 200, 220, .16), transparent 60%),
+      radial-gradient(900px 600px at 8% 92%, rgba(255, 180, 100, .10), transparent 60%),
+      radial-gradient(700px 500px at 50% 50%, rgba(255, 255, 255, .035), transparent 70%),
+      linear-gradient(180deg, var(--bg1) 0%, var(--bg0) 55%, #030c12 100%);
+    background-color: #04121a;
+    color: var(--ink);
+    font: 400 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  /* slow drifting fireflies in the background */
+  .flies { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+  .flies i {
+    position: absolute; width: 5px; height: 5px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 246, 190, .95) 0%, rgba(255, 220, 120, .45) 40%, rgba(255, 200, 100, 0) 70%);
+    box-shadow: 0 0 12px 4px rgba(255, 220, 130, .18);
+    opacity: .15; animation: drift 16s ease-in-out infinite alternate, glow 4.5s ease-in-out infinite alternate;
+  }
+  @keyframes drift {
+    from { transform: translate3d(0, 0, 0); }
+    to { transform: translate3d(46px, -34px, 0); }
+  }
+  @keyframes glow { from { opacity: .08; } to { opacity: .7; } }
+  @media (prefers-reduced-motion: reduce) {
+    .flies i { animation: none; opacity: .3; }
+  }
+  body.reduce-motion .flies i { animation: none; opacity: .3; }
+  body.reduce-motion .card { transition: none; }
+
+  .wrap { position: relative; z-index: 1; width: min(1040px, 92vw); margin: 0 auto; padding: 0 0 56px; }
+
+  header { padding: 14vh 0 5vh; }
+  .kicker {
+    display: flex; align-items: center; gap: 12px;
+    font: 600 11px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: .3em; text-transform: uppercase; color: var(--faint);
+  }
+  .kicker::before { content: ""; width: 34px; height: 1px; background: var(--faint); }
+  h1 {
+    margin: 18px 0 14px; font-weight: 600; letter-spacing: -.02em;
+    font-size: clamp(40px, 7.4vw, 78px); line-height: 1.02;
+    color: #f2fbfd;
+    text-shadow: 0 0 42px rgba(110, 200, 220, .28);
+  }
+  h1 em { font-style: normal; color: var(--warm); }
+  .lede { max-width: 34em; margin: 0; font-size: clamp(16px, 1.9vw, 19px); color: var(--soft); }
+  .tonight { margin: 16px 0 0; color: var(--warm); font-size: 14px; letter-spacing: .02em; }
+  .tonight:empty { display: none; }
+
+  .visitor { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; color: var(--faint); font-size: 13px; }
+  .visitor:empty { display: none; }
+  .visitor .badge {
+    border: 1px solid var(--line); border-radius: 999px; padding: 5px 10px;
+    color: var(--soft); font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+  }
+
+  .section-label {
+    display: flex; align-items: center; gap: 14px; margin: 6vh 0 18px;
+    font: 600 11px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: .26em; text-transform: uppercase; color: var(--faint);
+  }
+  .section-label::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+  .cards { display: grid; gap: 18px; grid-template-columns: 1fr; }
+  @media (min-width: 720px) { .cards { grid-template-columns: repeat(2, 1fr); } }
+  @media (min-width: 980px) {
+    .cards { grid-template-columns: 1.35fr 1fr; }
+    .card.wide { grid-column: 1 / -1; }
+    .card.wide .body { flex-direction: row; align-items: center; gap: 28px; }
+    .card.wide .body > div { flex: 1; }
+  }
+
+  .card {
+    position: relative; display: flex; flex-direction: column; overflow: hidden;
+    background: linear-gradient(180deg, rgba(16, 48, 60, .62), rgba(6, 24, 34, .72));
+    border: 1px solid var(--line); border-radius: 20px;
+    transition: border-color .25s, transform .25s, box-shadow .25s;
+  }
+  .card.live:hover, .card.live:focus-within {
+    border-color: rgba(200, 240, 250, .38);
+    transform: translateY(-3px);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .38), 0 0 0 1px rgba(255, 220, 150, .08) inset;
+  }
+  .card.live { text-decoration: none; color: inherit; }
+
+  .scene { position: relative; height: 210px; overflow: hidden; background: linear-gradient(180deg, #0c2e3e, #071a24); }
+  .scene svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .scene .tag { position: absolute; left: 14px; top: 14px; background: rgba(4, 18, 26, .55); }
+  .card .body { padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .card h2 { margin: 0; font-size: 23px; font-weight: 600; letter-spacing: -.01em; color: #f2fbfd; }
+  .card p { margin: 0; color: var(--soft); font-size: 15px; }
+  .tag {
+    align-self: flex-start; display: inline-flex; align-items: center; gap: 8px;
+    font: 600 10px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: .22em; text-transform: uppercase; color: rgba(180, 230, 240, .8);
+    border: 1px solid var(--line); border-radius: 999px; padding: 7px 11px;
+  }
+  .tag .dot { width: 6px; height: 6px; border-radius: 50%; background: #8fe6c4; box-shadow: 0 0 10px 2px rgba(140, 230, 200, .55); }
+
+  .enter {
+    margin-top: 8px; align-self: flex-start; display: inline-flex; align-items: center; gap: 12px;
+    padding: 13px 20px 13px 22px; border-radius: 999px;
+    background: linear-gradient(180deg, #ffe2a8, #f4bd6c); color: #2a1b08;
+    font: 650 14px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: .02em; text-decoration: none;
+    box-shadow: 0 10px 28px rgba(255, 190, 100, .22);
+    transition: transform .18s, box-shadow .18s, filter .18s;
+  }
+  .enter svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .18s; }
+  .card.live:hover .enter, .card.live:focus-visible .enter { transform: translateY(-1px); filter: brightness(1.04); box-shadow: 0 14px 34px rgba(255, 190, 100, .32); }
+  .card.live:hover .enter svg { transform: translateX(3px); }
+  .card.live:focus-visible { outline: 2px solid #ffe2a8; outline-offset: 3px; }
+
+  /* how to use */
+  .guide-grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
+  @media (min-width: 720px) { .guide-grid { grid-template-columns: 1fr 1fr; } }
+  .guide-box {
+    background: linear-gradient(180deg, rgba(16, 48, 60, .42), rgba(6, 24, 34, .5));
+    border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px;
+  }
+  .guide-box h3 {
+    margin: 0 0 8px; font: 600 11px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: .2em; text-transform: uppercase; color: var(--faint);
+  }
+  .guide-box h3:not(:first-child) { margin-top: 16px; }
+  .guide-box ul { margin: 0; padding: 0; list-style: none; }
+  .guide-box li { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; border-bottom: 1px solid rgba(170, 220, 235, .09); font-size: 14px; color: var(--soft); }
+  .guide-box li:last-child { border-bottom: 0; }
+  .guide-box li span:last-child { text-align: right; color: var(--ink); }
+  .guide-note { margin: 14px 0 0; color: var(--faint); font-size: 13px; }
+
+  footer { margin-top: 8vh; padding-top: 22px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: space-between; align-items: center; color: var(--faint); font-size: 13px; }
+  footer a, footer button { color: var(--soft); text-decoration: none; border: 0; border-bottom: 1px solid rgba(190, 232, 240, .25); background: none; font: inherit; padding: 0; cursor: pointer; }
+  footer a:hover, footer a:focus-visible, footer button:hover, footer button:focus-visible { color: #fff; border-color: #fff; outline: none; }
+  .foot-links { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+
+  /* hub sound */
+  .topline { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .hub-sound {
+    padding: 9px 14px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--line); background: rgba(6, 26, 36, .55); color: var(--soft);
+    font: 600 11px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: .16em; text-transform: uppercase;
+    transition: background .2s, color .2s, border-color .2s;
+  }
+  .hub-sound:hover, .hub-sound:focus-visible { color: #fff; border-color: rgba(180, 230, 240, .45); outline: none; }
+  .hub-sound.on { color: var(--warm); border-color: rgba(255, 220, 150, .45); }
+  .hub-sound-row { display: flex; align-items: center; gap: 10px; }
+  .vol { width: 84px; accent-color: var(--warm); }
+  .hub-msg { margin: 10px 0 0; color: var(--faint); font-size: 13px; }
+  .hub-msg:empty { display: none; }
+  .card .live-line { margin: 0; color: var(--faint); font-size: 12px; letter-spacing: .02em; }
+  .data-links { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-top: 12px; }
+  .data-links button { background: none; border: 0; border-bottom: 1px solid rgba(190, 232, 240, .25); color: var(--soft); font: inherit; padding: 0; cursor: pointer; }
+  .data-links button:hover, .data-links button:focus-visible { color: #fff; border-color: #fff; outline: none; }
+  #installBtn[hidden] { display: none; }
+  /* small live touches on the scene cards */
+  .scene .twinkle { animation: tw 3.8s ease-in-out infinite alternate; }
+  .scene .flicker { animation: fl 4.6s ease-in-out infinite alternate; }
+  .scene .rainfall { animation: rf 1.5s linear infinite; }
+  .scene .smoke { animation: sm 7s ease-in-out infinite alternate; }
+  @keyframes tw { from { opacity: .35; } to { opacity: 1; } }
+  @keyframes fl { from { opacity: .7; } to { opacity: 1; } }
+  @keyframes rf { from { transform: translate(0, 0); } to { transform: translate(-10px, 24px); } }
+  @keyframes sm { from { transform: translateY(0); opacity: .8; } to { transform: translateY(-10px); opacity: .35; } }
+  body.reduce-motion .scene .twinkle, body.reduce-motion .scene .flicker, body.reduce-motion .scene .rainfall, body.reduce-motion .scene .smoke { animation: none; }
+  @media (prefers-reduced-motion: reduce) { .scene .twinkle, .scene .flicker, .scene .rainfall, .scene .smoke { animation: none; } }
+</style>
+</head>
+<body>
+<div class="flies" aria-hidden="true">
+  <i style="left:8%;top:18%;animation-delay:-2s"></i>
+  <i style="left:22%;top:62%;animation-delay:-7s;animation-duration:19s"></i>
+  <i style="left:38%;top:14%;animation-delay:-4s;animation-duration:14s"></i>
+  <i style="left:57%;top:72%;animation-delay:-9s"></i>
+  <i style="left:71%;top:26%;animation-delay:-1s;animation-duration:21s"></i>
+  <i style="left:86%;top:58%;animation-delay:-6s;animation-duration:15s"></i>
+  <i style="left:93%;top:12%;animation-delay:-11s"></i>
+  <i style="left:48%;top:44%;animation-delay:-3s;animation-duration:18s"></i>
+</div>
+
+<div class="wrap">
+  <header>
+    <div class="topline">
+      <div class="kicker">Small living scenes</div>
+      <span class="hub-sound-row">
+        <button id="soundBtn" class="hub-sound" type="button" aria-pressed="false" title="Soft ambience on this page">Sound off</button>
+        <input id="soundVol" class="vol" type="range" min="0" max="100" step="1" value="80" aria-label="Sound volume">
+      </span>
+    </div>
+    <h1>After <em>Dark</em></h1>
+    <p class="lede">Quiet places you can touch. Each one runs in your browser, follows the real hour and the real season, and keeps what you do.</p>
+    <p class="tonight" id="tonight"></p>
+    <div class="visitor" id="visitor" aria-live="polite"></div>
+    <p class="hub-msg" id="hubMsg" role="status" aria-live="polite"></p>
+  </header>
+
+  <div class="section-label">Open now</div>
+  <div class="cards">
+    <a class="card live" href="pond.html" aria-label="Enter Night Pond">
+      <div class="scene" aria-hidden="true">
+        <svg viewBox="0 0 520 210" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <radialGradient id="water" cx="45%" cy="40%" r="75%">
+              <stop offset="0" stop-color="#1b5a70"/>
+              <stop offset="0.55" stop-color="#0d3c4e"/>
+              <stop offset="1" stop-color="#06202b"/>
+            </radialGradient>
+            <radialGradient id="moonhalo" cx="50%" cy="50%" r="50%">
+              <stop offset="0" stop-color="rgba(220,240,255,.45)"/>
+              <stop offset="1" stop-color="rgba(200,230,255,0)"/>
+            </radialGradient>
+            <radialGradient id="lampglow" cx="50%" cy="50%" r="50%">
+              <stop offset="0" stop-color="rgba(255,205,120,.75)"/>
+              <stop offset="0.5" stop-color="rgba(255,170,90,.22)"/>
+              <stop offset="1" stop-color="rgba(255,160,80,0)"/>
+            </radialGradient>
+            <radialGradient id="fly" cx="50%" cy="50%" r="50%">
+              <stop offset="0" stop-color="rgba(255,246,190,.95)"/>
+              <stop offset="0.4" stop-color="rgba(255,220,120,.35)"/>
+              <stop offset="1" stop-color="rgba(255,200,100,0)"/>
+            </radialGradient>
+          </defs>
+          <rect width="520" height="210" fill="url(#water)"/>
+          <!-- water lines -->
+          <g fill="none" stroke="rgba(190,235,245,.16)" stroke-width="1.4">
+            <path d="M-10 62 C 90 48, 170 76, 270 60 S 440 46, 540 64"/>
+            <path d="M-10 112 C 110 96, 200 128, 320 110 S 470 96, 540 118"/>
+            <path d="M-10 158 C 120 146, 220 172, 340 156 S 480 146, 540 164"/>
+          </g>
+          <!-- moon -->
+          <circle cx="408" cy="46" r="54" fill="url(#moonhalo)"/>
+          <g transform="rotate(-8 408 46)">
+            <circle cx="408" cy="46" r="24" fill="rgba(236,246,255,.92)"/>
+            <g stroke="rgba(10,40,56,.35)" stroke-width="1.4">
+              <line x1="386" y1="38" x2="430" y2="38"/>
+              <line x1="385" y1="46" x2="431" y2="46"/>
+              <line x1="386" y1="54" x2="430" y2="54"/>
+              <line x1="390" y1="62" x2="426" y2="62"/>
+            </g>
+          </g>
+          <!-- lily pads -->
+          <g>
+            <circle cx="96" cy="126" r="38" fill="#1c5943"/>
+            <path d="M96 126 L 128 108 A 38 38 0 0 1 134 132 Z" fill="#123f31"/>
+            <g stroke="rgba(150,220,170,.2)" stroke-width="1">
+              <line x1="96" y1="126" x2="126" y2="104"/><line x1="96" y1="126" x2="132" y2="126"/>
+              <line x1="96" y1="126" x2="120" y2="150"/><line x1="96" y1="126" x2="84" y2="158"/>
+              <line x1="96" y1="126" x2="64" y2="140"/><line x1="96" y1="126" x2="64" y2="114"/>
+            </g>
+            <circle cx="286" cy="58" r="30" fill="#1c5943"/>
+            <path d="M286 58 L 314 46 A 30 30 0 0 1 316 64 Z" fill="#123f31"/>
+            <!-- koi -->
+            <g transform="translate(176 88) rotate(-14)">
+              <path d="M-34 0 C -26 -13, -6 -16, 12 -12 C 24 -9, 34 -4, 42 0 C 34 4, 24 9, 12 12 C -6 16, -26 13, -34 0 Z" fill="#ff8a3d"/>
+              <path d="M-34 0 C -42 -10, -52 -14, -62 -16 C -54 -6, -50 -2, -47 0 C -50 2, -54 6, -62 16 C -52 14, -42 10, -34 0 Z" fill="#ff8a3d" opacity=".88"/>
+              <ellipse cx="-4" cy="3" rx="15" ry="6" fill="#fff4e6" opacity=".92"/>
+              <circle cx="32" cy="-4" r="2" fill="#0a1016"/>
+            </g>
+            <g transform="translate(362 150) rotate(8)">
+              <path d="M-26 0 C -20 -10, -4 -12, 10 -9 C 18 -7, 26 -3, 32 0 C 26 3, 18 7, 10 9 C -4 12, -20 10, -26 0 Z" fill="#e34b2f"/>
+              <path d="M-26 0 C -32 -8, -40 -11, -48 -12 C -42 -5, -39 -2, -36 0 C -39 2, -42 5, -48 12 C -40 11, -32 8, -26 0 Z" fill="#e34b2f" opacity=".88"/>
+              <ellipse cx="2" cy="2" rx="10" ry="4" fill="#2b2b33" opacity=".85"/>
+              <circle cx="24" cy="-3" r="1.6" fill="#0a1016"/>
+            </g>
+          </g>
+          <!-- frog on the left pad -->
+          <g transform="translate(92 114)">
+            <ellipse cx="0" cy="3" rx="11" ry="7.5" fill="#5aa64b"/>
+            <circle cx="4" cy="-6" r="3.2" fill="#5aa64b"/><circle cx="11" cy="-5" r="3.2" fill="#5aa64b"/>
+            <circle cx="4.6" cy="-6.4" r="1.5" fill="#0d1a12"/><circle cx="11.6" cy="-5.4" r="1.5" fill="#0d1a12"/>
+          </g>
+          <!-- bank and stone lantern -->
+          <path d="M0 188 C 90 178, 190 196, 290 186 S 450 178, 520 190 L 520 210 L 0 210 Z" fill="#122a22"/>
+          <g stroke="#2f5e44" stroke-width="1.5" stroke-linecap="round" fill="none">
+            <path d="M22 190 q 4 -14 10 -18"/><path d="M52 188 q -3 -12 -8 -16"/><path d="M170 190 q 3 -12 9 -16"/>
+            <path d="M352 190 q -4 -14 -10 -18"/><path d="M456 190 q 4 -12 8 -16"/>
+          </g>
+          <circle class="flicker" cx="466" cy="164" r="72" fill="url(#lampglow)"/>
+          <g transform="translate(466 190)">
+            <ellipse cx="0" cy="0" rx="20" ry="5" fill="#3d4a4f"/>
+            <rect x="-14" y="-8" width="28" height="8" fill="#5f6e74"/>
+            <rect x="-5" y="-34" width="10" height="26" fill="#5f6e74"/>
+            <rect x="-12" y="-40" width="24" height="6" fill="#3d4a4f"/>
+            <rect x="-11" y="-58" width="22" height="18" fill="#5f6e74"/>
+            <rect x="-7" y="-54" width="14" height="10" fill="#ffe2a0"/>
+            <path d="M-19 -58 Q -12 -60 -9 -68 L 9 -68 Q 12 -60 19 -58 Z" fill="#3d4a4f"/>
+            <circle cx="0" cy="-73" r="4" fill="#5f6e74"/>
+          </g>
+          <!-- fireflies -->
+          <g class="twinkle">
+            <circle cx="60" cy="44" r="12" fill="url(#fly)"/><circle cx="148" cy="32" r="9" fill="url(#fly)" opacity=".8"/>
+            <circle cx="232" cy="140" r="11" fill="url(#fly)" opacity=".9"/><circle cx="332" cy="96" r="8" fill="url(#fly)" opacity=".7"/>
+            <circle cx="300" cy="184" r="10" fill="url(#fly)" opacity=".85"/><circle cx="500" cy="70" r="9" fill="url(#fly)" opacity=".75"/>
+          </g>
+        </svg>
+        <span class="tag"><span class="dot"></span>Open now</span>
+      </div>
+      <div class="body">
+        <h2>Night Pond</h2>
+        <p>A koi pond under the moon. Stir the water, drop a pebble, feed the koi and give them names. Light the stone lantern and the garden path. Pet the night cat. Watch a heron stop by at dawn, and the tea house window glow across the water.</p>
+        <p>It follows your local time and the season. Rain comes from a button or from live weather near you.</p>
+        <p class="live-line" id="pondLine"></p>
+        <span class="enter">Enter the pond
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+        </span>
+      </div>
+    </a>
+
+    <a class="card live" href="rain.html" aria-label="Enter Rain Window">
+      <div class="scene" aria-hidden="true">
+        <svg viewBox="0 0 520 210" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <radialGradient id="r-glow" cx="50%" cy="50%" r="50%">
+              <stop offset="0" stop-color="rgba(255,214,140,.85)"/>
+              <stop offset="0.45" stop-color="rgba(255,180,95,.28)"/>
+              <stop offset="1" stop-color="rgba(255,170,90,0)"/>
+            </radialGradient>
+            <linearGradient id="r-wall" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#241812"/>
+              <stop offset="1" stop-color="#120d0b"/>
+            </linearGradient>
+            <linearGradient id="r-out" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#0c1c2e"/>
+              <stop offset="0.7" stop-color="#122a3c"/>
+              <stop offset="1" stop-color="#0a1a26"/>
+            </linearGradient>
+            <clipPath id="r-glass"><rect x="86" y="24" width="348" height="162" rx="6"/></clipPath>
+          </defs>
+          <rect width="520" height="210" fill="url(#r-wall)"/>
+          <!-- window -->
+          <rect x="74" y="12" width="372" height="186" rx="12" fill="#3a2517"/>
+          <rect x="86" y="24" width="348" height="162" rx="6" fill="url(#r-out)"/>
+          <g clip-path="url(#r-glass)">
+            <!-- far buildings -->
+            <rect x="94" y="70" width="62" height="120" fill="#0b1928"/>
+            <rect x="168" y="92" width="76" height="98" fill="#0a1622"/>
+            <rect x="252" y="60" width="58" height="130" fill="#0c1a2a"/>
+            <g fill="rgba(255,214,130,.55)">
+              <rect x="104" y="84" width="7" height="8"/><rect x="124" y="104" width="7" height="8"/><rect x="140" y="84" width="7" height="8"/>
+              <rect x="182" y="106" width="7" height="8"/><rect x="204" y="128" width="7" height="8"/><rect x="222" y="106" width="7" height="8"/>
+              <rect x="264" y="76" width="7" height="8"/><rect x="284" y="98" width="7" height="8"/>
+            </g>
+            <!-- wet street -->
+            <rect x="86" y="158" width="348" height="28" fill="#0b1a26"/>
+            <g stroke="rgba(255,206,130,.28)" stroke-width="2" stroke-linecap="round">
+              <line x1="350" y1="172" x2="388" y2="172"/><line x1="374" y1="180" x2="420" y2="180"/><line x1="330" y1="180" x2="350" y2="180"/>
+            </g>
+            <!-- lamp across the road -->
+            <g transform="rotate(6 404 166)">
+              <line x1="404" y1="166" x2="404" y2="54" stroke="#1b2630" stroke-width="4"/>
+              <line x1="404" y1="54" x2="386" y2="46" stroke="#1b2630" stroke-width="3"/>
+              <circle class="flicker" cx="384" cy="46" r="34" fill="url(#r-glow)"/>
+              <circle cx="384" cy="46" r="5" fill="#ffe2a4"/>
+            </g>
+            <!-- walker with umbrella -->
+            <g fill="#0a1218">
+              <circle cx="222" cy="138" r="7"/>
+              <path d="M214 148 h16 l4 26 h-5 l-3 -16 -3 16 h-5 z"/>
+              <path d="M188 138 Q 222 108 256 138 Z"/>
+            </g>
+            <line x1="222" y1="138" x2="222" y2="122" stroke="#0a1218" stroke-width="2"/>
+            <!-- rain streaks -->
+            <g class="rainfall" stroke="rgba(200,232,252,.34)" stroke-width="1.4" stroke-linecap="round">
+              <line x1="110" y1="34" x2="104" y2="52"/><line x1="150" y1="64" x2="144" y2="82"/><line x1="196" y1="30" x2="190" y2="50"/>
+              <line x1="246" y1="70" x2="240" y2="88"/><line x1="300" y1="40" x2="294" y2="60"/><line x1="344" y1="76" x2="338" y2="94"/>
+              <line x1="376" y1="110" x2="370" y2="128"/><line x1="128" y1="118" x2="122" y2="136"/><line x1="280" y1="120" x2="274" y2="138"/>
+              <line x1="410" y1="30" x2="404" y2="48"/><line x1="170" y1="140" x2="164" y2="156"/><line x1="320" y1="146" x2="314" y2="162"/>
+            </g>
+            <!-- drops on the glass -->
+            <g fill="rgba(214,238,255,.55)">
+              <circle cx="122" cy="92" r="3"/><circle cx="166" cy="58" r="2.4"/><circle cx="232" cy="104" r="3.2"/>
+              <circle cx="268" cy="44" r="2.2"/><circle cx="318" cy="98" r="2.8"/><circle cx="352" cy="60" r="2.4"/>
+              <circle cx="400" cy="92" r="3"/><circle cx="208" cy="150" r="2.4"/>
+            </g>
+            <g stroke="rgba(214,238,255,.3)" stroke-width="2" stroke-linecap="round">
+              <line x1="166" y1="61" x2="162" y2="86"/><line x1="318" y1="101" x2="316" y2="122"/>
+            </g>
+          </g>
+          <!-- cross bars -->
+          <rect x="256" y="24" width="8" height="162" fill="#3a2517"/>
+          <rect x="86" y="101" width="348" height="8" fill="#3a2517"/>
+          <!-- sill and a warm mug -->
+          <rect x="60" y="186" width="400" height="12" rx="4" fill="#4a3120"/>
+          <rect x="404" y="166" width="24" height="22" rx="3" fill="#c9b7a2"/>
+          <path d="M428 172 q 10 6 0 12" fill="none" stroke="#c9b7a2" stroke-width="3"/>
+          <g stroke="rgba(255,235,210,.35)" stroke-width="2" stroke-linecap="round" fill="none">
+            <path d="M412 162 q 4 -8 0 -14"/><path d="M420 162 q -4 -8 0 -14"/>
+          </g>
+        </svg>
+        <span class="tag"><span class="dot"></span>Open now</span>
+      </div>
+      <div class="body">
+        <h2>Rain Window</h2>
+        <p>A warm room and one big window on a wet street. Drops run down the glass. Passers-by walk under umbrellas, and a lamp across the road sways in the wind.</p>
+        <p class="live-line" id="rainLine"></p>
+        <span class="enter">Enter the window
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+        </span>
+      </div>
+    </a>
+
+    <a class="card live wide" href="snow.html" aria-label="Enter Snow Cabin">
+      <div class="scene" aria-hidden="true">
+        <svg viewBox="0 0 520 210" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="s-sky" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#0a1c30"/>
+              <stop offset="0.6" stop-color="#153450"/>
+              <stop offset="1" stop-color="#2a4a62"/>
+            </linearGradient>
+            <radialGradient id="s-glow" cx="50%" cy="50%" r="50%">
+              <stop offset="0" stop-color="rgba(255,210,130,.8)"/>
+              <stop offset="0.5" stop-color="rgba(255,180,95,.24)"/>
+              <stop offset="1" stop-color="rgba(255,170,90,0)"/>
+            </radialGradient>
+            <linearGradient id="s-hill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#dbe9f4"/>
+              <stop offset="1" stop-color="#8fa9bf"/>
+            </linearGradient>
+          </defs>
+          <rect width="520" height="210" fill="url(#s-sky)"/>
+          <!-- far hills -->
+          <path d="M0 128 Q 120 92 250 122 T 520 110 L 520 210 L 0 210 Z" fill="#3f5a70" opacity=".7"/>
+          <!-- near hill snow -->
+          <path d="M0 156 Q 140 128 300 150 T 520 140 L 520 210 L 0 210 Z" fill="url(#s-hill)"/>
+          <!-- pines -->
+          <g>
+            <rect x="84" y="140" width="6" height="22" fill="#3a2a1e"/>
+            <path d="M87 96 L 62 144 L 112 144 Z" fill="#1c3a34"/>
+            <path d="M87 92 L 68 126 L 106 126 Z" fill="#e6f1fa"/>
+            <path d="M142 132 L 122 164 L 162 164 Z" fill="#1c3a34"/>
+            <path d="M142 130 L 128 150 L 156 150 Z" fill="#dbe9f4"/>
+          </g>
+          <!-- cabin -->
+          <g>
+            <rect x="330" y="112" width="112" height="66" fill="#3b2a1f"/>
+            <rect x="330" y="112" width="112" height="6" fill="#2a1d15"/>
+            <g stroke="rgba(20,12,8,.35)" stroke-width="1.5">
+              <line x1="330" y1="128" x2="442" y2="128"/><line x1="330" y1="144" x2="442" y2="144"/><line x1="330" y1="160" x2="442" y2="160"/>
+            </g>
+            <rect x="372" y="150" width="24" height="28" fill="#241811"/>
+            <circle cx="391" cy="164" r="1.6" fill="#ffd88e"/>
+            <!-- warm window -->
+            <circle cx="418" cy="142" r="48" fill="url(#s-glow)"/>
+            <rect x="406" y="128" width="28" height="24" fill="#ffd88e"/>
+            <rect x="406" y="128" width="28" height="24" fill="none" stroke="#2a1d15" stroke-width="3"/>
+            <line x1="420" y1="128" x2="420" y2="152" stroke="#2a1d15" stroke-width="2"/>
+            <line x1="406" y1="140" x2="434" y2="140" stroke="#2a1d15" stroke-width="2"/>
+            <!-- roof with snow -->
+            <path d="M318 112 L 386 76 L 454 112 Z" fill="#2c1f17"/>
+            <path d="M318 112 L 386 76 L 454 112 L 446 114 L 386 84 L 326 114 Z" fill="#eaf3fb"/>
+            <!-- chimney and smoke -->
+            <rect x="410" y="78" width="16" height="26" fill="#4a3326"/>
+            <rect x="407" y="74" width="22" height="6" fill="#eaf3fb"/>
+            <g class="smoke" fill="rgba(220,232,242,.3)">
+              <circle cx="420" cy="64" r="7"/><circle cx="432" cy="52" r="9"/><circle cx="450" cy="40" r="11"/>
+            </g>
+            <!-- door lamp -->
+            <circle cx="360" cy="140" r="22" fill="url(#s-glow)"/>
+            <circle cx="360" cy="140" r="4.5" fill="#ffe2a4"/>
+          </g>
+          <!-- paw prints to the door -->
+          <g fill="rgba(60,86,110,.6)">
+            <ellipse cx="70" cy="198" rx="5" ry="3"/><ellipse cx="88" cy="190" rx="5" ry="3"/>
+            <ellipse cx="108" cy="194" rx="5" ry="3"/><ellipse cx="130" cy="184" rx="5" ry="3"/>
+            <ellipse cx="152" cy="186" rx="5" ry="3"/><ellipse cx="176" cy="174" rx="5" ry="3"/>
+            <ellipse cx="200" cy="176" rx="5" ry="3"/><ellipse cx="226" cy="168" rx="5" ry="3"/>
+            <ellipse cx="252" cy="172" rx="5" ry="3"/><ellipse cx="280" cy="166" rx="5" ry="3"/>
+            <ellipse cx="306" cy="172" rx="5" ry="3"/><ellipse cx="330" cy="170" rx="5" ry="3"/>
+            <ellipse cx="350" cy="176" rx="5" ry="3"/>
+          </g>
+          <!-- snow -->
+          <g class="twinkle" fill="rgba(240,248,255,.82)">
+            <circle cx="40" cy="30" r="2"/><circle cx="96" cy="58" r="1.6"/><circle cx="160" cy="26" r="2.2"/><circle cx="214" cy="72" r="1.8"/>
+            <circle cx="270" cy="34" r="2"/><circle cx="318" cy="58" r="1.6"/><circle cx="360" cy="22" r="2.4"/><circle cx="470" cy="44" r="2"/>
+            <circle cx="496" cy="92" r="1.8"/><circle cx="130" cy="96" r="1.6"/><circle cx="240" cy="118" r="2"/><circle cx="60" cy="112" r="1.8"/>
+            <circle cx="440" cy="86" r="1.6"/><circle cx="300" cy="94" r="1.4"/><circle cx="386" cy="104" r="1.6"/>
+          </g>
+        </svg>
+        <span class="tag"><span class="dot"></span>Open now</span>
+      </div>
+      <div class="body">
+        <div>
+          <h2>Snow Cabin</h2>
+          <p>A small cabin on a hillside in falling snow. Smoke from the chimney, a paw print trail to the door, and a lamp that calls you home.</p>
+          <p class="live-line" id="snowLine"></p>
+        </div>
+        <span class="enter">Enter the cabin
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+        </span>
+      </div>
+    </a>
+  </div>
+
+  <section class="guide" aria-labelledby="guideTitle">
+    <div class="section-label" id="guideTitle">How to use these scenes</div>
+    <div class="guide-grid">
+      <div class="guide-box">
+        <h3>In Night Pond</h3>
+        <ul>
+          <li><span>Stir the water</span><span>Move the pointer</span></li>
+          <li><span>Drop a pebble or tap a thing</span><span>Click or tap</span></li>
+          <li><span>Drop food for the koi</span><span>Shift+click or Feed</span></li>
+          <li><span>Give a koi a name</span><span>Double-click it</span></li>
+          <li><span>Light a lantern, the lamp, or pet the cat</span><span>Click it</span></li>
+          <li><span>Make a wish</span><span>Click a falling star</span></li>
+          <li><span>Drop a pebble with the keys</span><span>Space</span></li>
+          <li><span>Share a postcard (on phones)</span><span>Share button</span></li>
+        </ul>
+        <h3>In Rain Window and Snow Cabin</h3>
+        <ul>
+          <li><span>Turn the lamp off or on</span><span>Click the lamp · L</span></li>
+          <li><span>Draw a drop on the glass (rain)</span><span>Click the glass · G</span></li>
+          <li><span>Open the door, puff the snow (cabin)</span><span>Click the door or snow · D · P</span></li>
+          <li><span>Rest: hide the buttons and stop after two minutes</span><span>W</span></li>
+          <li><span>Copy a link to this exact view</span><span>Copy link</span></li>
+        </ul>
+      </div>
+      <div class="guide-box">
+        <h3>Keys in the pond</h3>
+        <ul>
+          <li><span>Just watch: hide the buttons and rest</span><span>W</span></li>
+          <li><span>Zen mode: hide the buttons</span><span>Z</span></li>
+          <li><span>Photo mode: hide the buttons</span><span>P</span></li>
+          <li><span>Gentle graphics: less motion and fewer details</span><span>L</span></li>
+          <li><span>Time: normal, fast, pause</span><span>T</span></li>
+          <li><span>Sound on or off</span><span>M</span></li>
+          <li><span>Open the help and the pond log</span><span>H</span></li>
+          <li><span>Drop a pebble at the pointer</span><span>Space</span></li>
+        </ul>
+        <h3>Sound and weather</h3>
+        <ul>
+          <li><span>Sound choice and volume are shared by all pages</span><span>One setting</span></li>
+          <li><span>Weather near you: ask once, or follow it on each visit</span><span>Weather button · Follow my weather</span></li>
+        </ul>
+      </div>
+    </div>
+    <p class="guide-note">Sound is off by default. Dawn and dusk follow the real sun once a scene reads your weather. What you do stays in this browser.</p>
+  </section>
+
+  <section class="guide" aria-labelledby="keepTitle">
+    <div class="section-label" id="keepTitle">Keep your ponds</div>
+    <div class="guide-box">
+      <p class="guide-note" style="margin-top:0">Save your ponds, koi names, notes, postcards, sound choice and visitor record to one file. Load it on another browser to keep going.</p>
+      <div class="data-links">
+        <button id="exportBtn" type="button">Save a backup</button>
+        <button id="importBtn" type="button">Load a backup</button>
+        <input id="importFile" type="file" accept="application/json,.json" hidden>
+        <span id="backupMsg" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>After Dark. Three scenes are open now.</span>
+    <span class="foot-links">
+      <button id="motionBtn" type="button" aria-pressed="false">Reduce motion: off</button>
+      <button id="followBtn" type="button" aria-pressed="false">Follow my weather: off</button>
+      <button id="installBtn" type="button" hidden>Add to home screen</button>
+      <a href="pond.html">Night Pond</a>
+      <a href="rain.html">Rain Window</a>
+      <a href="snow.html">Snow Cabin</a>
+    </span>
+  </footer>
+</div>
+
+<script src="visitor.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  // ---------- tonight line: local time, season, moon and meteor shower ----------
+  const now = new Date();
+  const h = AfterDark.hourNow();
+  const se = AfterDark.season(now);
+  const seasonWord = se.charAt(0).toUpperCase() + se.slice(1);
+  let sun = AfterDark.sunTimes(now);
+  function pondWords() {
+    if (h >= sun.set + 1.2 || h < sun.rise - 1.2) return 'The pond is dark and quiet.';
+    if (h < sun.rise - 0.2) return 'The pond is dark. Dawn is near.';
+    if (h < sun.rise + 2) return 'Dawn is here. Birds sit on the lily pads.';
+    if (h < sun.set - 0.4) return 'The pond is bright in daylight.';
+    return 'The light is fading. The lanterns are ready.';
+  }
+  const moon = AfterDark.moonPhase(now);
+  const shower = AfterDark.showerTonight(now);
+  function weatherWords(w) {
+    if (!w) return '';
+    if (w.snow) return ' Snow is falling near you.';
+    if (w.rain) return ' Rain is falling near you.';
+    return ' It is dry near you.';
+  }
+  function showTonight() {
+    sun = AfterDark.sunTimes(now);
+    const w = AfterDark.weather();
+    document.getElementById('tonight').textContent =
+      'It is ' + AfterDark.clockStr(h) + ' here. ' + seasonWord + '. ' + pondWords() + ' ' +
+      moon.name + '. ' + (shower ? shower.name + ' fall tonight.' : 'No meteor shower tonight.') +
+      (sun.real ? ' Sun up ' + AfterDark.clockStr(sun.rise) + ', sun sets ' + AfterDark.clockStr(sun.set) + '.' : '') +
+      weatherWords(w);
+  }
+  // live line on each card: time, season, sky and weather
+  function showCards() {
+    sun = AfterDark.sunTimes(now);
+    const w = AfterDark.weather();
+    const wp = w ? (w.snow ? 'Snow near you' : (w.rain ? 'Rain near you' : 'Dry near you')) : 'Weather not set';
+    const base = AfterDark.clockStr(h) + ' · ' + seasonWord + ' · ';
+    document.getElementById('pondLine').textContent = base + moon.name + (sun.real ? ' · sun ' + AfterDark.clockStr(sun.rise) + ' to ' + AfterDark.clockStr(sun.set) : '');
+    document.getElementById('rainLine').textContent = base + wp;
+    document.getElementById('snowLine').textContent = base + wp;
+  }
+  showTonight();
+  showCards();
+
+  // ---------- shared visitor record ----------
+  const { rec } = AfterDark.visit('hub');
+  const BADGE_NAMES = { pond: 'Pond visitor', rain: 'Window watcher', snow: 'Cabin caller', explorer: 'Opened all three' };
+  const visitorEl = document.getElementById('visitor');
+  const n = rec.nights.length;
+  const txt = document.createElement('span');
+  txt.textContent = 'You have come by on ' + n + (n === 1 ? ' night' : ' nights') + '.';
+  visitorEl.appendChild(txt);
+  for (const id of rec.badges) {
+    if (!BADGE_NAMES[id]) continue;
+    const b = document.createElement('span');
+    b.className = 'badge';
+    b.textContent = BADGE_NAMES[id];
+    visitorEl.appendChild(b);
+  }
+
+  // ---------- reduce motion switch (shared with the scenes) ----------
+  const motionBtn = document.getElementById('motionBtn');
+  function showMotion() {
+    const on = document.body.classList.contains('reduce-motion');
+    motionBtn.textContent = 'Reduce motion: ' + (on ? 'on' : 'off');
+    motionBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  document.body.classList.toggle('reduce-motion', AfterDark.reduceMotion());
+  showMotion();
+  motionBtn.addEventListener('click', () => {
+    const v = !document.body.classList.contains('reduce-motion');
+    document.body.classList.toggle('reduce-motion', v);
+    AfterDark.setReduceMotion(v);
+    showMotion();
+  });
+
+  // ---------- soft ambience on the hub (choice and volume are shared with the scenes) ----------
+  const sndBtn = document.getElementById('soundBtn');
+  const volEl = document.getElementById('soundVol');
+  const pref0 = AfterDark.soundPref();
+  let ac = null, master = null, sndOn = false, sndWanted = pref0.on, vol = pref0.vol, chimeTimer = 0, idleT = 0;
+  volEl.value = Math.round(vol * 100);
+  function ensureSound() {
+    if (ac) return true;
+    const base = AfterDark.audioBase();
+    if (!base) return false;
+    ac = base.ac; master = base.master;
+    // low brown-noise wind bed
+    const src = ac.createBufferSource(); src.buffer = AfterDark.noiseBuffer(ac, 4, true); src.loop = true;
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 0.3;
+    const g = ac.createGain(); g.gain.value = 0.5;
+    src.connect(lp); lp.connect(g); g.connect(master); src.start();
+    return true;
+  }
+  function note(freq, t0, dur, gain) {
+    const o = ac.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(freq, t0);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gain, t0 + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(master);
+    o.start(t0); o.stop(t0 + dur + 0.05);
+  }
+  function chime() {
+    if (!sndOn || !ac) return;
+    const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+    const k = 1 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < k; i++) note(scale[Math.floor(Math.random() * scale.length)], ac.currentTime + i * 0.2, 1.8, 0.03);
+    chimeTimer = setTimeout(chime, 2400 + Math.random() * 4500);
+  }
+  function showSound() {
+    sndBtn.classList.toggle('on', sndWanted);
+    sndBtn.setAttribute('aria-pressed', sndWanted ? 'true' : 'false');
+    sndBtn.textContent = sndWanted ? 'Sound on' : 'Sound off';
+  }
+  function startSound() {
+    if (!ensureSound()) return false;
+    if (ac.state === 'suspended') ac.resume();
+    master.gain.setTargetAtTime(0.6 * vol, ac.currentTime, 0.5);
+    sndOn = true; chime();
+    return true;
+  }
+  function stopSound() {
+    sndOn = false;
+    clearTimeout(chimeTimer);
+    if (master) master.gain.setTargetAtTime(0.0001, ac.currentTime, 0.25);
+  }
+  function setSound(v) {
+    if (v && !startSound()) return;
+    if (!v) stopSound();
+    sndWanted = v;
+    AfterDark.setSoundPref({ on: v });
+    showSound();
+  }
+  showSound();
+  sndBtn.addEventListener('click', () => setSound(!sndWanted));
+  volEl.addEventListener('input', () => {
+    vol = Math.max(0, Math.min(1, Number(volEl.value) / 100));
+    AfterDark.setSoundPref({ vol });
+    if (master && sndOn) master.gain.setTargetAtTime(0.6 * vol, ac.currentTime, 0.1);
+  });
+  // a saved "on" starts at the first tap or key: browsers need a user action first
+  function wakeSound() {
+    idleT = 0;
+    if (sndWanted && !sndOn && startSound()) showSound();
+  }
+  window.addEventListener('pointerdown', wakeSound);
+  window.addEventListener('keydown', wakeSound);
+  // auto-rest: the soft sound fades out after two minutes with no input
+  setInterval(() => {
+    idleT += 1;
+    if (idleT > 120 && sndOn) setSound(false);
+  }, 1000);
+
+  // ---------- follow the weather near you ----------
+  const followBtn = document.getElementById('followBtn');
+  const hubMsg = document.getElementById('hubMsg');
+  function showFollow() {
+    const on = AfterDark.followWeather();
+    followBtn.textContent = 'Follow my weather: ' + (on ? 'on' : 'off');
+    followBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  showFollow();
+  followBtn.addEventListener('click', () => {
+    if (AfterDark.followWeather()) {
+      AfterDark.setFollowWeather(false);
+      showFollow();
+      hubMsg.textContent = 'Weather no longer follows you.';
+      return;
+    }
+    hubMsg.textContent = 'Looking up the weather near you…';
+    AfterDark.fetchWeather().then(() => {
+      AfterDark.setFollowWeather(true);
+      showFollow();
+      hubMsg.textContent = 'Weather follows you now.';
+      showTonight(); showCards();
+    }).catch(() => {
+      hubMsg.textContent = 'Could not read the weather. Check location permission.';
+    });
+  });
+  if (AfterDark.followWeather() && AfterDark.place() && !AfterDark.weather()) {
+    AfterDark.fetchWeather().then(() => { showTonight(); showCards(); }).catch(() => {});
+  }
+
+  // ---------- backup and restore (ponds, names, notes, postcards, visitor record) ----------
+  const backupMsg = document.getElementById('backupMsg');
+  const importFile = document.getElementById('importFile');
+  document.getElementById('exportBtn').addEventListener('click', () => {
+    const data = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.indexOf('nightpond.') === 0 || k.indexOf('afterdark.') === 0)) data[k] = localStorage.getItem(k);
+    }
+    const count = Object.keys(data).length;
+    if (!count) { backupMsg.textContent = 'Nothing to save yet. Visit a scene first.'; return; }
+    const blob = new Blob([JSON.stringify({ app: 'after-dark', version: 1, savedAt: new Date().toISOString(), data })], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'after-dark-backup.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    backupMsg.textContent = 'Backup saved with ' + count + ' items.';
+  });
+  document.getElementById('importBtn').addEventListener('click', () => importFile.click());
+  importFile.addEventListener('change', () => {
+    const file = importFile.files && importFile.files[0];
+    if (!file) return;
+    file.text().then((txt) => {
+      const obj = JSON.parse(txt);
+      if (!obj || obj.app !== 'after-dark' || !obj.data || typeof obj.data !== 'object') throw new Error('bad file');
+      let n = 0;
+      for (const k of Object.keys(obj.data)) {
+        if (typeof obj.data[k] !== 'string') continue;
+        if (k.indexOf('nightpond.') !== 0 && k.indexOf('afterdark.') !== 0) continue;
+        localStorage.setItem(k, obj.data[k]);
+        n++;
+      }
+      if (!n) throw new Error('no items');
+      backupMsg.textContent = 'Backup loaded (' + n + ' items). Reloading the page…';
+      setTimeout(() => location.reload(), 800);
+    }).catch(() => {
+      backupMsg.textContent = 'That file is not an After Dark backup.';
+    });
+    importFile.value = '';
+  });
+
+  // ---------- add to home screen (shown when the browser offers it) ----------
+  const installBtn = document.getElementById('installBtn');
+  let installEvt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installEvt = e;
+    installBtn.hidden = false;
+  });
+  installBtn.addEventListener('click', () => {
+    if (!installEvt) return;
+    installEvt.prompt();
+    installEvt.userChoice.then(() => { installEvt = null; installBtn.hidden = true; }).catch(() => {});
+  });
+  window.addEventListener('appinstalled', () => { installBtn.hidden = true; });
+
+  AfterDark.registerSW();
+})();
+</script>
+</body>
+</html>
