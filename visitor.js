@@ -4,9 +4,15 @@
 window.AfterDark = (() => {
   const KEY = 'afterdark.visitor.v1', WKEY = 'afterdark.weather.v1', RKEY = 'afterdark.reduceMotion.v1';
   const SKEY = 'afterdark.sound.v1', FKEY = 'afterdark.follow.v1', PKEY = 'afterdark.place.v1';
+  const SUNKEY = 'afterdark.sun.v1';
+
+  try { localStorage.removeItem(PKEY); } catch (e) { /* ignore */ }
 
   function read(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function write(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+
+  /** Raw coordinates stay in memory for the session only (never persisted). */
+  let memPlace = null;
 
   // ---------- visitor record (shared by all scenes) ----------
   function state() {
@@ -77,27 +83,40 @@ window.AfterDark = (() => {
 
   // ---------- place and real sun times ----------
   function place() {
-    const p = read(PKEY);
-    return p && typeof p.lat === 'number' && typeof p.lon === 'number' ? p : null;
+    return memPlace && typeof memPlace.lat === 'number' && typeof memPlace.lon === 'number' ? memPlace : null;
   }
-  function setPlace(lat, lon) { write(PKEY, { lat, lon }); }
-  // Sunrise and sunset for the saved place, in local clock hours. Without a place, use a default.
-  function sunTimes(date) {
-    const d = date || new Date();
-    const p = place();
-    if (!p) return { rise: 5.9, set: 19.0, real: false };
+  function computeSunTimes(d, lat, lon) {
     const rad = Math.PI / 180;
     const doy = Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(d.getFullYear(), 0, 1)) / 86400000) + 1;
     const decl = -23.44 * Math.cos(rad * (360 / 365) * (doy + 10));
-    const lat = Math.max(-60, Math.min(60, p.lat));
-    const cosH = -Math.tan(lat * rad) * Math.tan(decl * rad);
-    const noon = 12 - p.lon / 15 + (-d.getTimezoneOffset() / 60);
+    const clampLat = Math.max(-60, Math.min(60, lat));
+    const cosH = -Math.tan(clampLat * rad) * Math.tan(decl * rad);
+    const noon = 12 - lon / 15 + (-d.getTimezoneOffset() / 60);
     if (cosH <= -1) return { rise: 0, set: 24, real: true };
     if (cosH >= 1) return { rise: 12, set: 12, real: true };
     const half = Math.acos(cosH) / rad / 15;
     const rise = (noon - half + 24) % 24, set = (noon + half) % 24;
     if (!(rise < set)) return { rise: 5.9, set: 19.0, real: false };
     return { rise, set, real: true };
+  }
+  // Updates in-memory coordinates and caches today's sunrise/sunset (no lat/lon on disk).
+  function setPlace(lat, lon) {
+    memPlace = { lat, lon };
+    const d = new Date();
+    const st = computeSunTimes(d, lat, lon);
+    write(SUNKEY, { day: dayKey(d), rise: st.rise, set: st.set, real: st.real });
+  }
+  // Sunrise and sunset for the user's place, in local clock hours. Without a place, use cache or default.
+  function sunTimes(date) {
+    const d = date || new Date();
+    const p = place();
+    if (p) return computeSunTimes(d, p.lat, p.lon);
+    const cached = read(SUNKEY);
+    const dk = dayKey(d);
+    if (cached && cached.day === dk && typeof cached.rise === 'number' && typeof cached.set === 'number') {
+      return { rise: cached.rise, set: cached.set, real: !!cached.real };
+    }
+    return { rise: 5.9, set: 19.0, real: false };
   }
   // 1 at night, 0 in daylight. Dawn and dusk follow the real sun times.
   function nightK(h) {

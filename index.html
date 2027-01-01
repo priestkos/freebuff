@@ -775,7 +775,7 @@
       hubMsg.textContent = 'Could not read the weather. Check location permission.';
     });
   });
-  if (AfterDark.followWeather() && AfterDark.place() && !AfterDark.weather()) {
+  if (AfterDark.followWeather() && !AfterDark.weather()) {
     AfterDark.fetchWeather().then(() => { showTonight(); showCards(); }).catch(() => {});
   }
 
@@ -786,7 +786,7 @@
     const data = {};
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && (k.indexOf('nightpond.') === 0 || k.indexOf('afterdark.') === 0)) data[k] = localStorage.getItem(k);
+      if (k && k !== 'afterdark.place.v1' && (k.indexOf('nightpond.') === 0 || k.indexOf('afterdark.') === 0)) data[k] = localStorage.getItem(k);
     }
     const count = Object.keys(data).length;
     if (!count) { backupMsg.textContent = 'Nothing to save yet. Visit a scene first.'; return; }
@@ -809,6 +809,7 @@
       for (const k of Object.keys(obj.data)) {
         if (typeof obj.data[k] !== 'string') continue;
         if (k.indexOf('nightpond.') !== 0 && k.indexOf('afterdark.') !== 0) continue;
+        if (k === 'afterdark.place.v1') continue;
         localStorage.setItem(k, obj.data[k]);
         n++;
       }
