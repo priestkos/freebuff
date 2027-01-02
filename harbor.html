@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Harbor Light — After Dark</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2306131e'/%3E%3Crect y='11' width='16' height='5' fill='%230e2e42'/%3E%3Crect x='6' y='5' width='4' height='7' fill='%23d8d2c4'/%3E%3Crect x='6.5' y='3' width='3' height='2' fill='%23ffe6ad'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#06131e">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="scene.css">
+<style>
+  :root {
+    --bg: #06131e;
+    --hud-bg: rgba(6, 20, 32, .55); --hud-line: rgba(200, 230, 245, .2); --hud-ink: rgba(224, 240, 250, .86);
+    --hud-hover: rgba(18, 48, 70, .85); --hud-hi: #fff; --hud-line-hi: rgba(200, 230, 245, .45);
+    --hud-text: rgba(200, 228, 242, .68); --hud-shadow: rgba(2, 10, 18, .9);
+    --toast-bg: rgba(8, 24, 38, .9); --toast-line: rgba(200, 230, 245, .25); --toast-ink: #eaf6ff;
+  }
+</style>
+</head>
+<body>
+<canvas id="cvs" aria-label="A lighthouse on a cliff over a dark sea. Click the lamp to turn the beam off or on. Click the sea to set a lantern boat afloat. Click the bell buoy to ring it. Keys: L beam, N boat, B bell, M sound, W rest."></canvas>
+<div class="hud">
+  <a href="index.html" title="After Dark home">After Dark</a>
+  <a href="snow.html" title="Snow Cabin">Snow Cabin</a>
+  <button id="soundBtn" type="button" aria-pressed="false">Sound off</button>
+  <input id="vol" class="vol" type="range" min="0" max="100" step="1" value="80" aria-label="Sound volume">
+  <button id="linkBtn" type="button" title="Copy a link to this exact view">Copy link</button>
+  <button id="restBtn" type="button" title="Hide the buttons and rest (W)" aria-pressed="false">Rest</button>
+  <button id="wxBtn" type="button" title="Use the weather near you">Use my weather</button>
+  <button class="sr-only" id="srBeam" type="button">Turn the lighthouse beam off or on</button>
+  <button class="sr-only" id="srBoat" type="button">Set a lantern boat afloat</button>
+  <button class="sr-only" id="srBell" type="button">Ring the bell buoy</button>
+</div>
+<div id="hud"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="watchFade" aria-hidden="true"></div>
+<div id="firstGuide" hidden>
+  <div class="guide-card" role="dialog" aria-modal="true" aria-labelledby="guideTitle2">
+    <h2 id="guideTitle2">Harbor Light</h2>
+    <ul>
+      <li>Tap the lighthouse lamp to turn the beam off or on.</li>
+      <li>Tap the sea to set a paper lantern boat afloat.</li>
+      <li>Tap the bell buoy to ring it across the water.</li>
+    </ul>
+    <button id="guideOk" type="button">Got it</button>
+  </div>
+</div>
+<script src="visitor.js"></script>
+<script>
+(() => {
+  'use strict';
+  const cvs = document.getElementById('cvs');
+  const ctx = cvs.getContext('2d');
+  const hudEl = document.getElementById('hud');
+  const calm = AfterDark.reduceMotion();
+  const MOON = AfterDark.moonPhase(new Date());
+  const SHOWER = AfterDark.showerTonight(new Date());
+  const { clamp, rand, lerp, mix, rgb, toast } = AfterDark;
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const hT = parseFloat(hash.get('t'));
+  const fixedH = Number.isFinite(hT) ? ((hT % 24) + 24) % 24 : null;
+  function hourNow() { return fixedH !== null ? fixedH : AfterDark.hourNow(); }
+
+  let W = 0, H = 0, DPR = 1, t = 0, rafId = 0, running = false, lastNow = 0;
+  let stars = [], grass = [], boats = [], ripples = [], drops = [], flakes = [], meteors = [];
+  let beamOn = true, boatIn = 2, meteorIn = 4, watchOn = false, watchT = 0;
+  const WATCH_LEN = 120;
+  let wxr = AfterDark.weather();
+  const hashW = hash.get('w');
+  if (hashW === 'snow') wxr = { rain: false, snow: true, cold: null };
+  else if (hashW === 'rain') wxr = { rain: true, snow: false, cold: null };
+  else if (hashW === 'off') wxr = { rain: false, snow: false, cold: null };
+  const pref = AfterDark.soundPref();
+  let soundOn = pref.on, vol = pref.vol, hudText = '';
+  if (AfterDark.visit('harbor').earned.includes('explorer')) toast('Badge earned: Opened all three scenes', 3200);
+
+  // ---------- place on the map ----------
+  function scale() { return clamp(Math.min(W, H) / 540, 0.72, 1.7); }
+  function cliffEdge() { return Math.max(W * 0.30, 140 * scale()); }
+  function cliffEndX() { return cliffEdge() + W * 0.13; }
+  function cliffTop(x) {
+    const edge = cliffEdge();
+    if (x <= edge) return H * 0.60 - Math.sin(clamp(x / edge, 0, 1) * Math.PI) * H * 0.028;
+    const k = clamp((x - edge) / (W * 0.13), 0, 1);
+    return lerp(H * 0.60, H * 0.82, Math.pow(k, 1.5));
+  }
+  function geom() {
+    const s = scale();
+    const horizon = H * 0.56;
+    const lx = Math.max(W * 0.16, 84 * s);
+    const baseY = cliffTop(lx) + 3;
+    const h = 128 * s, wBot = 42 * s, wTop = 26 * s;
+    const topY = baseY - h;
+    return {
+      s, horizon, lx, baseY, h, wBot, wTop, topY,
+      lamp: { x: lx - 9 * s, y: topY - 26 * s, w: 18 * s, h: 22 * s },
+      lampCX: lx, lampCY: topY - 15 * s,
+      moon: { x: W * 0.74, y: H * 0.16, r: Math.min(W, H) * 0.048 },
+      buoy: { x: W * 0.80, d: 0.44 },
+    };
+  }
+  function seaY(d) { const g = geom(); return g.horizon + (H - g.horizon) * Math.pow(d, 1.2); }
+
+  // ---------- sound: soft surf and a far bell (off by default) ----------
+  const audio = {
+    ac: null, master: null, sea: null,
+    ensure() {
+      if (this.ac) return true;
+      const base = AfterDark.audioBase();
+      if (!base) return false;
+      const ac = base.ac; this.ac = ac; this.master = base.master;
+      const src = ac.createBufferSource(); src.buffer = AfterDark.noiseBuffer(ac, 4, true); src.loop = true;
+      const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 480; lp.Q.value = 0.4;
+      const g = ac.createGain(); g.gain.value = 0;
+      src.connect(lp); lp.connect(g); g.connect(this.master); src.start(); this.sea = g;
+      return true;
+    },
+    enable() {
+      if (!this.ensure()) return false;
+      if (this.ac.state === 'suspended') this.ac.resume();
+      this.master.gain.setTargetAtTime(0.8 * vol, this.ac.currentTime, 0.3);
+      return true;
+    },
+    disable() { if (this.ac) this.master.gain.setTargetAtTime(0.0001, this.ac.currentTime, 0.2); },
+    note(freq, gain, dur) {
+      if (!soundOn || !this.ac) return;
+      const ac = this.ac, t0 = ac.currentTime;
+      const o = ac.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(freq, t0);
+      const g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(gain, t0 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(this.master); o.start(t0); o.stop(t0 + dur + 0.05);
+    },
+    tick() {
+      if (!soundOn || !this.ac) return;
+      const now = this.ac.currentTime;
+      if (this.sea) this.sea.gain.setTargetAtTime(0.12 + 0.06 * Math.sin(t * 0.5), now, 0.8);
+    },
+  };
+
+  function windNow() { return calm ? 0.4 : 0.42 + 0.26 * Math.sin(t * 0.23) + 0.16 * Math.sin(t * 0.61 + 1.4); }
+  function isRain() { return !!(wxr && wxr.rain && !wxr.snow); }
+  function isSnow() { return !!(wxr && wxr.snow); }
+
+  function computeLayout() {
+    const g = geom();
+    stars = [];
+    for (let i = 0; i < 70; i++) {
+      stars.push({ x: Math.random() * W, y: Math.random() * H * 0.5, r: rand(0.7, 1.7), ph: rand(0, 9) });
+    }
+    // grass along the cliff top
+    grass = [];
+    const edge = cliffEdge(), end = cliffEndX();
+    for (let i = 0; i < 46; i++) {
+      const x = rand(0, edge * 0.98);
+      grass.push({ x, h: rand(7, 16) * g.s, lean: rand(-4, 4) });
+    }
+    for (let i = 0; i < 16; i++) {
+      const x = rand(edge, end - 4);
+      grass.push({ x, h: rand(5, 11) * g.s, lean: rand(-3, 4) });
+    }
+    // precipitation
+    drops = []; flakes = [];
+    if (isRain()) {
+      const n = calm ? 40 : 150;
+      for (let i = 0; i < n; i++) drops.push({ x: rand(0, W), y: rand(0, H), len: rand(9, 20), sp: rand(420, 640), ph: rand(0, 5) });
+    } else if (isSnow()) {
+      const n = calm ? 40 : 110;
+      for (let i = 0; i < n; i++) {
+        const r = rand(0.9, 2.6);
+        flakes.push({ x: rand(0, W), y: rand(0, H), r, sp: rand(16, 40) * (0.6 + r * 0.25), ph: rand(0, 9) });
+      }
+    }
+    // keep the boats on the water after a resize
+    const minX = cliffEndX() + 12;
+    for (const b of boats) b.x = clamp(b.x, minX, W + 10);
+  }
+
+  // ---------- lantern boats, ripples, bell rings ----------
+  function addRipple(x, y, d) {
+    const max = lerp(18, 52, d) * scale();
+    for (let i = 0; i < 2; i++) ripples.push({ x, y, max, age: -i * 0.22, life: 1.7 });
+  }
+  function addBoat(x, y, silent) {
+    const g = geom();
+    const d = Math.pow(clamp((y - g.horizon) / (H - g.horizon), 0.05, 0.92), 1 / 1.2);
+    if (boats.length >= 9) boats.shift();
+    boats.push({ x, d, ph: rand(0, 9), age: 0, life: rand(26, 42), vx: rand(5, 11) * (0.6 + d * 0.7) });
+    addRipple(x, seaY(d), d);
+    if (!silent) {
+      toast('A lantern boat drifts out to sea');
+      if (soundOn) { audio.note(523.25, 0.02, 0.6); audio.note(659.25, 0.014, 0.8); }
+    }
+  }
+  function ringBuoy() {
+    const g = geom();
+    const y = seaY(g.buoy.d);
+    addRipple(g.buoy.x, y, g.buoy.d);
+    addRipple(g.buoy.x, y, g.buoy.d);
+    toast('The bell buoy rings across the water');
+    if (soundOn) { audio.note(587.33, 0.04, 2.0); audio.note(1174.66, 0.012, 1.2); audio.note(880, 0.02, 1.6); }
+  }
+
+  function update(dt) {
+    t += dt;
+    if (watchOn) {
+      watchT += dt;
+      if (watchT > WATCH_LEN - 8) watchFade.classList.add('on');
+      if (watchT >= WATCH_LEN && running) {
+        running = false;
+        cancelAnimationFrame(rafId);
+        if (audio.ac && audio.ac.state === 'running') { const p = audio.ac.suspend(); if (p && p.catch) p.catch(() => {}); }
+      }
+    }
+    const g = geom(), wind = windNow(), h = hourNow();
+    const K = AfterDark.nightK(h);
+    // stars twinkle in place; meteors on shower nights
+    if (SHOWER && !calm && K > 0.5) {
+      meteorIn -= dt;
+      if (meteorIn <= 0) {
+        meteorIn = rand(2.5, 7);
+        meteors.push({ x: rand(W * 0.2, W * 0.95), y: rand(H * 0.03, H * 0.28), vx: rand(-320, -200), vy: rand(100, 170), age: 0, life: rand(0.5, 0.9) });
+      }
+    }
+    for (let i = meteors.length - 1; i >= 0; i--) {
+      const m = meteors[i]; m.age += dt; m.x += m.vx * dt; m.y += m.vy * dt;
+      if (m.age > m.life) meteors.splice(i, 1);
+    }
+    // rain or snow
+    for (const d of drops) {
+      d.y += d.sp * dt; d.x -= (wind * 130) * dt;
+      if (d.y > H + 20) { d.y = -20; d.x = rand(0, W + 80); }
+      if (d.x < -20) d.x = W + 20;
+    }
+    for (const f of flakes) {
+      f.y += f.sp * dt; f.x += (wind * 26 + Math.sin(t * 0.8 + f.ph) * 9) * dt;
+      if (f.y > H + 6) { f.y = -6; f.x = rand(-20, W + 20); }
+      if (f.x > W + 10) f.x = -10;
+      if (f.x < -10) f.x = W + 10;
+    }
+    // boats drift and fade at the end of their journey
+    const minX = cliffEndX() + 12;
+    for (let i = boats.length - 1; i >= 0; i--) {
+      const b = boats[i];
+      b.age += dt; b.x += b.vx * dt * (0.5 + wind * 0.6);
+      if (b.age > b.life || b.x > W + 30) boats.splice(i, 1);
+    }
+    boatIn -= dt;
+    if (boatIn <= 0) {
+      boatIn = rand(8, 15);
+      if (boats.length < 3) addBoat(rand(minX, W * 0.7), seaY(rand(0.18, 0.55)), true);
+    }
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i]; r.age += dt;
+      if (r.age > r.life) ripples.splice(i, 1);
+    }
+    // the beam turns slowly; faster when the weather is wild
+    if (beamOn) beamAng += dt * (calm ? 0.16 : 0.28 + 0.06 * wind);
+    audio.tick();
+  }
+  let beamAng = 0.55;
+
+  // ---------- drawing ----------
+  function drawSky(K, dusk, g) {
+    let top = mix([136, 162, 184], [6, 17, 36], K);
+    let bot = mix([204, 222, 234], [22, 48, 78], K);
+    top = mix(top, [86, 66, 108], dusk * 0.7);
+    bot = mix(bot, [212, 128, 116], dusk * 0.7);
+    const sky = ctx.createLinearGradient(0, 0, 0, g.horizon);
+    sky.addColorStop(0, rgb(top, 1)); sky.addColorStop(1, rgb(bot, 1));
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, g.horizon + 1);
+
+    if (K > 0.35) {
+      ctx.fillStyle = '#e0f0ff';
+      for (const s of stars) {
+        const a = 0.35 + 0.55 * Math.abs(Math.sin(t * (0.5 + (s.r % 1) * 0.9) + s.ph));
+        ctx.globalAlpha = a * K;
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      // moon, with tonight's real phase
+      const { x: mx, y: my, r: mr } = g.moon;
+      const halo = ctx.createRadialGradient(mx, my, mr * 0.4, mx, my, mr * 3.8);
+      halo.addColorStop(0, `rgba(220, 238, 255, ${0.24 * K * (0.2 + 0.8 * MOON.illum)})`);
+      halo.addColorStop(1, 'rgba(200, 230, 255, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(mx, my, mr * 3.8, 0, Math.PI * 2); ctx.fill();
+      ctx.save();
+      ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.clip();
+      AfterDark.moonDisc(ctx, MOON, mx, my, mr, K * 0.92);
+      ctx.restore();
+    }
+    // meteors
+    for (const m of meteors) {
+      const k = m.age / m.life, a = Math.sin(k * Math.PI);
+      const tx = m.x - m.vx * 0.16, ty = m.y - m.vy * 0.16;
+      const lg = ctx.createLinearGradient(m.x, m.y, tx, ty);
+      lg.addColorStop(0, `rgba(240, 248, 255, ${0.85 * a})`);
+      lg.addColorStop(1, 'rgba(240, 248, 255, 0)');
+      ctx.strokeStyle = lg; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(tx, ty); ctx.stroke();
+    }
+  }
+
+  function drawSea(K, dusk, g, wind) {
+    const top = mix(mix([70, 120, 140], [8, 28, 46], K), [150, 112, 122], dusk * 0.5);
+    const bot = mix(mix([24, 64, 84], [3, 12, 24], K), [70, 58, 82], dusk * 0.4);
+    const sea = ctx.createLinearGradient(0, g.horizon, 0, H);
+    sea.addColorStop(0, rgb(top, 1)); sea.addColorStop(1, rgb(bot, 1));
+    ctx.fillStyle = sea;
+    ctx.fillRect(0, g.horizon, W, H - g.horizon);
+
+    // far island on the right, with a small blinking light
+    ctx.fillStyle = rgb(mix([58, 82, 102], [6, 16, 28], K), 0.9);
+    ctx.beginPath();
+    ctx.moveTo(W * 0.56, g.horizon + 1);
+    ctx.quadraticCurveTo(W * 0.66, g.horizon - H * 0.022, W * 0.76, g.horizon - H * 0.008);
+    ctx.quadraticCurveTo(W * 0.84, g.horizon - H * 0.002, W * 0.92, g.horizon + 1);
+    ctx.closePath(); ctx.fill();
+    if (K > 0.3) {
+      const blink = 0.35 + 0.65 * Math.max(0, Math.sin(t * 1.2));
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const gl = ctx.createRadialGradient(W * 0.70, g.horizon - H * 0.016, 0.5, W * 0.70, g.horizon - H * 0.016, 16);
+      gl.addColorStop(0, `rgba(255, 120, 90, ${0.7 * blink * K})`);
+      gl.addColorStop(1, 'rgba(255, 120, 90, 0)');
+      ctx.fillStyle = gl;
+      ctx.beginPath(); ctx.arc(W * 0.70, g.horizon - H * 0.016, 16, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(255, 210, 180, ${0.8 * blink * K})`;
+      ctx.beginPath(); ctx.arc(W * 0.70, g.horizon - H * 0.016, 1.6, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    // moon glint on the water
+    if (K > 0.3 && MOON.illum > 0.03) {
+      const gx = g.moon.x;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 22; i++) {
+        const p = i / 21;
+        const y = g.horizon + (H - g.horizon) * p * 0.9;
+        const half = lerp(2, W * 0.085, p);
+        const cx = gx + Math.sin(t * 0.6 + i * 0.9) * half * 0.35;
+        const a = (0.36 * (1 - p * 0.55)) * K * (0.3 + 0.7 * MOON.illum);
+        ctx.strokeStyle = `rgba(210, 232, 255, ${a})`;
+        ctx.lineWidth = lerp(1.2, 3.2, p);
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(cx - half * 0.5, y); ctx.lineTo(cx + half * 0.5, y); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // rolling wave lines
+    ctx.lineCap = 'round';
+    for (let i = 1; i <= 12; i++) {
+      const p = i / 12;
+      const y0 = g.horizon + (H - g.horizon) * Math.pow(p, 1.45);
+      const amp = lerp(1.2, 6.5, p) * (0.55 + 0.45 * wind) * (calm ? 0.45 : 1);
+      const a = lerp(0.1, 0.3, p) * (0.7 + 0.3 * (1 - K));
+      ctx.strokeStyle = `rgba(196, 228, 244, ${a})`;
+      ctx.lineWidth = lerp(1, 1.8, p);
+      ctx.beginPath();
+      for (let x = -10; x <= W + 10; x += 18) {
+        const yy = y0 + Math.sin(x * 0.012 / (0.5 + p) + t * (0.5 + 0.4 * p) + i * 1.7) * amp +
+          Math.sin(x * 0.031 - t * 0.8 + i) * amp * 0.35;
+        if (x === -10) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function drawBeams(K, g) {
+    if (!beamOn) return;
+    const len = Math.hypot(W, H) * 1.2;
+    const alpha = 0.34 + 0.46 * K;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const off of [0, Math.PI]) {
+      ctx.save();
+      ctx.translate(g.lampCX, g.lampCY);
+      ctx.rotate(beamAng + off);
+      const grad = ctx.createLinearGradient(0, 0, len, 0);
+      grad.addColorStop(0, `rgba(255, 238, 194, ${0.46 * alpha})`);
+      grad.addColorStop(0.35, `rgba(255, 232, 180, ${0.14 * alpha})`);
+      grad.addColorStop(1, 'rgba(255, 230, 170, 0)');
+      ctx.fillStyle = grad;
+      const half = 0.075;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(len, Math.tan(half) * len);
+      ctx.lineTo(len, -Math.tan(half) * len);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawCliff(K, g, wind) {
+    const end = cliffEndX();
+    const grad = ctx.createLinearGradient(0, H * 0.58, 0, H);
+    grad.addColorStop(0, rgb(mix([64, 82, 70], [14, 26, 32], K), 1));
+    grad.addColorStop(1, rgb(mix([30, 40, 40], [5, 11, 17], K), 1));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(0, cliffTop(0));
+    for (let x = 0; x <= end; x += 8) ctx.lineTo(x, cliffTop(x));
+    ctx.lineTo(end, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
+
+    // grassy top edge
+    ctx.strokeStyle = rgb(mix([130, 170, 130], [40, 68, 62], K), 0.55);
+    ctx.lineWidth = 2.4; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let x = 0; x <= end; x += 8) {
+      const yy = cliffTop(x);
+      if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+
+    // grass tufts lean with the wind
+    ctx.strokeStyle = rgb(mix([104, 148, 110], [34, 62, 54], K), 0.8);
+    ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    for (const tf of grass) {
+      const base = cliffTop(tf.x) + 1;
+      const lean = (tf.lean + wind * 7) * g.s * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(tf.x, base);
+      ctx.quadraticCurveTo(tf.x + lean * 0.4, base - tf.h * 0.6, tf.x + lean, base - tf.h);
+      ctx.stroke();
+    }
+
+    // rocks where the cliff meets the sea
+    ctx.fillStyle = rgb(mix([70, 82, 86], [12, 20, 28], K), 1);
+    for (let i = 0; i < 4; i++) {
+      const rx = end - 10 + i * 14 + Math.sin(i * 2.1) * 6;
+      ctx.beginPath();
+      ctx.ellipse(rx, cliffTop(rx) + 6 + i * 2, 11 - i * 1.6, 6 - i * 0.8, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawLighthouse(K, g) {
+    const { s, lx, baseY, topY, wBot, wTop, h, lamp } = g;
+    // stripes, clipped to the tapered tower
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(lx - wBot / 2, baseY);
+    ctx.lineTo(lx - wTop / 2, topY);
+    ctx.lineTo(lx + wTop / 2, topY);
+    ctx.lineTo(lx + wBot / 2, baseY);
+    ctx.closePath();
+    ctx.clip();
+    const light = rgb(mix([210, 204, 190], [96, 108, 122], K), 1);
+    const red = rgb(mix([180, 70, 58], [104, 44, 44], K), 1);
+    const bands = 5;
+    for (let i = 0; i < bands; i++) {
+      ctx.fillStyle = i % 2 ? red : light;
+      const y0 = baseY - (h * (i + 1)) / bands;
+      ctx.fillRect(lx - wBot, y0, wBot * 2, h / bands + 1);
+    }
+    // soft shade on the right side of the tower
+    const sh = ctx.createLinearGradient(lx - wBot / 2, 0, lx + wBot / 2, 0);
+    sh.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    sh.addColorStop(1, `rgba(0, 0, 0, ${0.22 + 0.2 * K})`);
+    ctx.fillStyle = sh;
+    ctx.fillRect(lx - wBot / 2, topY, wBot, h);
+    ctx.restore();
+
+    // small arched door at the foot
+    ctx.fillStyle = rgb(mix([56, 40, 32], [24, 18, 16], K), 1);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(lx - 7 * s, baseY - 22 * s, 14 * s, 22 * s, [7 * s, 7 * s, 0, 0]);
+    else ctx.rect(lx - 7 * s, baseY - 22 * s, 14 * s, 22 * s);
+    ctx.fill();
+
+    // gallery and roof
+    ctx.fillStyle = rgb(mix([54, 58, 62], [18, 22, 28], K), 1);
+    ctx.fillRect(lx - wTop / 2 - 6 * s, topY - 5 * s, wTop + 12 * s, 6 * s);
+    ctx.fillRect(lx - 4 * s, topY - 48 * s, 8 * s, 8 * s);
+    ctx.beginPath();
+    ctx.moveTo(lx - 15 * s, topY - 26 * s);
+    ctx.lineTo(lx, topY - 42 * s);
+    ctx.lineTo(lx + 15 * s, topY - 26 * s);
+    ctx.closePath();
+    ctx.fillStyle = rgb(mix([150, 66, 54], [78, 36, 36], K), 1);
+    ctx.fill();
+    ctx.beginPath(); ctx.arc(lx, topY - 45 * s, 3.2 * s, 0, Math.PI * 2); ctx.fillStyle = '#2a2e34'; ctx.fill();
+
+    // lamp room
+    if (beamOn) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const fl = 0.9 + 0.1 * Math.sin(t * 5.2) * Math.sin(t * 1.7);
+      const r = 110 * s;
+      const gl = ctx.createRadialGradient(g.lampCX, g.lampCY, 2, g.lampCX, g.lampCY, r);
+      gl.addColorStop(0, `rgba(255, 226, 156, ${0.62 * fl})`);
+      gl.addColorStop(0.45, `rgba(255, 190, 100, ${0.18 * fl})`);
+      gl.addColorStop(1, 'rgba(255, 170, 90, 0)');
+      ctx.fillStyle = gl;
+      ctx.beginPath(); ctx.arc(g.lampCX, g.lampCY, r, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      const lg = ctx.createLinearGradient(0, lamp.y, 0, lamp.y + lamp.h);
+      lg.addColorStop(0, '#fff4cf'); lg.addColorStop(1, '#ffc670');
+      ctx.fillStyle = lg;
+    } else {
+      ctx.fillStyle = rgb(mix([150, 176, 186], [18, 32, 44], K), 1);
+    }
+    ctx.fillRect(lamp.x, lamp.y, lamp.w, lamp.h);
+    // mullions
+    ctx.strokeStyle = '#2a2a2c'; ctx.lineWidth = Math.max(1.4, 1.8 * s);
+    ctx.strokeRect(lamp.x, lamp.y, lamp.w, lamp.h);
+    ctx.beginPath();
+    ctx.moveTo(g.lampCX, lamp.y); ctx.lineTo(g.lampCX, lamp.y + lamp.h);
+    ctx.moveTo(lamp.x, lamp.y + lamp.h / 2); ctx.lineTo(lamp.x + lamp.w, lamp.y + lamp.h / 2);
+    ctx.stroke();
+  }
+
+  function drawBuoy(K, g) {
+    const s = g.s;
+    const bx = g.buoy.x;
+    const bob = Math.sin(t * 1.4) * 3.5 * s * (calm ? 0.5 : 1);
+    const by = seaY(g.buoy.d) + bob;
+    const rock = Math.sin(t * 1.5 + 0.7) * 0.13 + Math.sin(t * 2.3) * 0.05;
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(rock);
+    // buoy body
+    ctx.fillStyle = rgb(mix([196, 70, 56], [150, 48, 44], K), 1);
+    ctx.beginPath();
+    ctx.moveTo(-13 * s, 0);
+    ctx.lineTo(13 * s, 0);
+    ctx.lineTo(7 * s, -13 * s);
+    ctx.lineTo(-7 * s, -13 * s);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.fillRect(-13 * s, -2.5 * s, 26 * s, 2.5 * s);
+    // pole and bell
+    ctx.strokeStyle = rgb(mix([196, 190, 172], [140, 140, 140], K), 1);
+    ctx.lineWidth = Math.max(2, 2.6 * s); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, -13 * s); ctx.lineTo(0, -36 * s); ctx.stroke();
+    ctx.fillStyle = rgb(mix([232, 194, 90], [176, 142, 70], K), 1);
+    ctx.beginPath(); ctx.arc(0, -32 * s, 4.2 * s, 0, Math.PI * 2); ctx.fill();
+    // small red light on top
+    const blink = 0.4 + 0.6 * Math.max(0, Math.sin(t * 2.2 + 1));
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const gl = ctx.createRadialGradient(0, -40 * s, 0.5, 0, -40 * s, 15 * s);
+    gl.addColorStop(0, `rgba(255, 110, 84, ${0.8 * blink})`);
+    gl.addColorStop(1, 'rgba(255, 110, 84, 0)');
+    ctx.fillStyle = gl;
+    ctx.beginPath(); ctx.arc(0, -40 * s, 15 * s, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = `rgba(255, 190, 170, ${0.6 + 0.4 * blink})`;
+    ctx.beginPath(); ctx.arc(0, -40 * s, 2.2 * s, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBoats(g) {
+    const sorted = [...boats].sort((a, b) => a.d - b.d);
+    for (const b of sorted) {
+      const y = seaY(b.d) + Math.sin(t * 1.6 + b.ph) * lerp(1.2, 5, b.d) * g.s * (calm ? 0.5 : 1);
+      const sc = lerp(0.55, 1.45, b.d) * g.s;
+      const fadeIn = clamp(b.age / 1.2, 0, 1);
+      const fadeOut = clamp((b.life - b.age) / 3, 0, 1);
+      const a = Math.min(fadeIn, fadeOut);
+      if (a <= 0) continue;
+      ctx.save();
+      ctx.translate(b.x, y);
+      ctx.rotate(Math.sin(t * 1.3 + b.ph) * 0.08);
+      ctx.globalAlpha = a;
+      // lantern glow
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const fl = 0.85 + 0.15 * Math.sin(t * 6 + b.ph);
+      const gl = ctx.createRadialGradient(0, -16 * sc, 0.5, 0, -16 * sc, 34 * sc);
+      gl.addColorStop(0, `rgba(255, 214, 130, ${0.55 * fl})`);
+      gl.addColorStop(0.5, `rgba(255, 180, 90, ${0.16 * fl})`);
+      gl.addColorStop(1, 'rgba(255, 170, 90, 0)');
+      ctx.fillStyle = gl;
+      ctx.beginPath(); ctx.arc(0, -16 * sc, 34 * sc, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      // paper hull
+      ctx.fillStyle = 'rgba(242, 232, 210, 0.94)';
+      ctx.beginPath();
+      ctx.moveTo(-14 * sc, 0);
+      ctx.lineTo(14 * sc, 0);
+      ctx.lineTo(9 * sc, 7 * sc);
+      ctx.lineTo(-9 * sc, 7 * sc);
+      ctx.closePath(); ctx.fill();
+      // folded sails
+      ctx.beginPath();
+      ctx.moveTo(0, -2 * sc); ctx.lineTo(0, -15 * sc); ctx.lineTo(10 * sc, -2 * sc); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(214, 202, 180, 0.94)';
+      ctx.beginPath();
+      ctx.moveTo(0, -2 * sc); ctx.lineTo(0, -15 * sc); ctx.lineTo(-9 * sc, -2 * sc); ctx.closePath(); ctx.fill();
+      // the little flame
+      ctx.fillStyle = '#ffe2a0';
+      ctx.beginPath(); ctx.arc(0, -17 * sc, 2.6 * sc, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawRipples() {
+    for (const r of ripples) {
+      if (r.age < 0) continue;
+      const k = clamp(r.age / r.life, 0, 1);
+      const rr = r.max * (1 - Math.pow(1 - k, 2));
+      ctx.strokeStyle = `rgba(196, 230, 246, ${0.5 * (1 - k)})`;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(r.x, r.y, rr, rr * 0.36, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function drawPrecip(wind) {
+    if (drops.length) {
+      ctx.strokeStyle = 'rgba(190, 222, 244, 0.32)';
+      ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (const d of drops) {
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x - wind * 14, d.y + d.len);
+      }
+      ctx.stroke();
+    }
+    if (flakes.length) {
+      ctx.fillStyle = 'rgba(238, 246, 255, 0.85)';
+      ctx.beginPath();
+      for (const f of flakes) { ctx.moveTo(f.x + f.r, f.y); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2); }
+      ctx.fill();
+    }
+  }
+
+  function draw() {
+    const h = hourNow();
+    const K = AfterDark.nightK(h), g = geom(), wind = windNow();
+    const dusk = (h >= 16.8 && h < 19.8) ? Math.sin((h - 16.8) / 3 * Math.PI) : ((h >= 4.8 && h < 7.4) ? Math.sin((h - 4.8) / 2.6 * Math.PI) : 0);
+    drawSky(K, dusk, g);
+    drawSea(K, dusk, g, wind);
+    drawBeams(K, g);
+    drawCliff(K, g, wind);
+    drawLighthouse(K, g);
+    drawBuoy(K, g);
+    drawBoats(g);
+    drawRipples();
+    drawPrecip(wind);
+
+    // soft edge
+    const vig = ctx.createRadialGradient(W * 0.55, H * 0.5, Math.min(W, H) * 0.3, W * 0.5, H * 0.5, Math.max(W, H) * 0.82);
+    vig.addColorStop(0, 'rgba(2, 10, 18, 0)');
+    vig.addColorStop(1, `rgba(2, 10, 18, ${0.22 + 0.3 * K})`);
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function frame(now) {
+    if (!running) return;
+    const dt = Math.min((now - lastNow) / 1000, 0.05);
+    lastNow = now;
+    update(dt);
+    draw();
+    const se = AfterDark.season(new Date());
+    const wx = wxr ? (wxr.snow ? 'snow near you' : (wxr.rain ? 'rain near you' : 'clear near you')) : 'a calm sea';
+    const txt = AfterDark.clockStr(hourNow()) + ' · ' + se + ' · ' + wx + ' · tap the harbor';
+    if (txt !== hudText) { hudText = txt; hudEl.textContent = txt; }
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function resize() {
+    DPR = calm ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    cvs.width = Math.round(W * DPR); cvs.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    computeLayout();
+  }
+
+  // ---------- input ----------
+  function toggleBeam() {
+    beamOn = !beamOn;
+    toast(beamOn ? 'The lighthouse beam sweeps the bay' : 'The lighthouse lamp rests');
+    if (soundOn) audio.note(beamOn ? 880 : 440, 0.03, 0.35);
+  }
+  function newBoat() {
+    const minX = cliffEndX() + 24;
+    addBoat(rand(minX, W * 0.82), seaY(rand(0.16, 0.68)), false);
+  }
+  cvs.addEventListener('pointerdown', (e) => {
+    if (watchOn) { setWatch(false); return; }
+    const x = e.clientX, y = e.clientY, g = geom(), s = g.s;
+    // the lamp room
+    if (x > g.lamp.x - 16 * s && x < g.lamp.x + g.lamp.w + 16 * s && y > g.lamp.y - 22 * s && y < g.lamp.y + g.lamp.h + 12 * s) {
+      toggleBeam();
+      return;
+    }
+    // the bell buoy
+    const bx = g.buoy.x, by = seaY(g.buoy.d) - 20 * s;
+    if (Math.hypot(x - bx, y - by) < 34 * s + 10) {
+      ringBuoy();
+      return;
+    }
+    // anywhere on the open sea sets a boat afloat
+    if (x > cliffEndX() && y > g.horizon + 2) {
+      addBoat(x, y, false);
+      return;
+    }
+    // the cliff: a little puff of grass
+    if (y > cliffTop(x) && x < cliffEndX()) {
+      toast('The cliff holds firm. The sea is to the right.');
+    }
+  }, { passive: true });
+
+  // ---------- sound and volume (choice and volume are shared with every page) ----------
+  const sndBtn = document.getElementById('soundBtn');
+  const volEl = document.getElementById('vol');
+  volEl.value = Math.round(vol * 100);
+  function showSoundBtn() {
+    sndBtn.classList.toggle('on', soundOn);
+    sndBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+    sndBtn.textContent = soundOn ? 'Sound on' : 'Sound off';
+  }
+  showSoundBtn();
+  function setSound(v) {
+    if (v && !audio.enable()) { toast('This browser cannot play sound'); return; }
+    soundOn = v;
+    if (!v) audio.disable();
+    AfterDark.setSoundPref({ on: v });
+    showSoundBtn();
+  }
+  sndBtn.addEventListener('click', () => setSound(!soundOn));
+  volEl.addEventListener('input', () => {
+    vol = Math.max(0, Math.min(1, Number(volEl.value) / 100));
+    AfterDark.setSoundPref({ vol });
+    if (audio.ac && soundOn) audio.master.gain.setTargetAtTime(0.8 * vol, audio.ac.currentTime, 0.1);
+  });
+  // a saved "on" starts at the first tap or key: browsers need a user action first
+  window.addEventListener('pointerdown', () => { if (soundOn && !audio.ac) audio.enable(); }, { passive: true });
+
+  // ---------- rest mode: hide the buttons, fade out, stop after two minutes ----------
+  const watchFade = document.getElementById('watchFade');
+  const restBtn = document.getElementById('restBtn');
+  function setWatch(v) {
+    watchOn = v; watchT = 0;
+    document.body.classList.toggle('watch', v);
+    restBtn.classList.toggle('on', v);
+    restBtn.setAttribute('aria-pressed', v ? 'true' : 'false');
+    if (!v) {
+      watchFade.classList.remove('on');
+      if (!running) { running = true; lastNow = performance.now(); rafId = requestAnimationFrame(frame); }
+      if (soundOn) audio.enable();
+    }
+  }
+  restBtn.addEventListener('click', () => setWatch(!watchOn));
+
+  // ---------- copy a link to this exact view ----------
+  document.getElementById('linkBtn').addEventListener('click', async () => {
+    const w = wxr ? (wxr.snow ? 'snow' : (wxr.rain ? 'rain' : 'off')) : '';
+    const hNow = fixedH !== null ? fixedH : hourNow();
+    const url = location.origin + location.pathname + '#t=' + hNow.toFixed(2) + (w ? '&w=' + w : '');
+    let ok = false;
+    try { await navigator.clipboard.writeText(url); ok = true; } catch (e) { ok = false; }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+      } catch (e) { ok = false; }
+    }
+    if (ok) toast('Link copied. It opens this exact view.');
+    else { history.replaceState(null, '', '#' + url.split('#')[1]); toast('Link is in the address bar'); }
+  });
+
+  // keyboard and screen-reader controls
+  document.getElementById('srBeam').addEventListener('click', toggleBeam);
+  document.getElementById('srBoat').addEventListener('click', newBoat);
+  document.getElementById('srBell').addEventListener('click', ringBuoy);
+
+  AfterDark.useWeatherButton(document.getElementById('wxBtn'), (w) => {
+    wxr = w;
+    toast(w.snow ? 'Live weather: snow is falling' : (w.rain ? 'Live weather: rain is falling' : 'Live weather: clear sky'));
+    computeLayout();
+  }, 'Could not read the weather. The sea stays calm.');
+
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (watchOn) { setWatch(false); return; }
+    if (soundOn && !audio.ac) audio.enable();
+    const k = e.key.toLowerCase();
+    if (k === 'm') setSound(!soundOn);
+    if (k === 'l') toggleBeam();
+    if (k === 'n') newBoat();
+    if (k === 'b') ringBuoy();
+    if (k === 'w') setWatch(true);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { running = false; cancelAnimationFrame(rafId); if (audio.ac && audio.ac.state === 'running') { const p = audio.ac.suspend(); if (p && p.catch) p.catch(() => {}); } }
+    else if (!running) { running = true; lastNow = performance.now(); rafId = requestAnimationFrame(frame); if (soundOn && audio.ac && audio.ac.state === 'suspended') audio.ac.resume(); }
+  });
+  let rz = 0;
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(resize, 160); });
+
+  // first visit: show three short tips
+  const guideEl = document.getElementById('firstGuide');
+  try { if (localStorage.getItem('afterdark.guide.harbor') !== '1') guideEl.hidden = false; } catch (e) { /* ignore */ }
+  function closeGuide() {
+    guideEl.hidden = true;
+    try { localStorage.setItem('afterdark.guide.harbor', '1'); } catch (e) { /* ignore */ }
+  }
+  document.getElementById('guideOk').addEventListener('click', closeGuide);
+  guideEl.addEventListener('click', (e) => { if (e.target === guideEl) closeGuide(); });
+
+  resize();
+  running = true;
+  lastNow = performance.now();
+  rafId = requestAnimationFrame(frame);
+  // follow the weather near you: refresh on each visit when the user turned it on
+  if (AfterDark.followWeather() && hashW == null && !wxr) {
+    AfterDark.fetchWeather().then((w) => { wxr = w; computeLayout(); }).catch(() => {});
+  }
+  AfterDark.registerSW();
+})();
+</script>
+</body>
+</html>

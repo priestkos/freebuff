@@ -1,7 +1,7 @@
 {
   "name": "After Dark — small living scenes",
   "short_name": "After Dark",
-  "description": "Quiet places you can touch. A night pond, a rain window and a snow cabin.",
+  "description": "Quiet places you can touch. A night pond, a rain window, a snow cabin and a harbor light.",
   "start_url": "index.html",
   "scope": "./",
   "display": "standalone",

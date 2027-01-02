@@ -1,7 +1,7 @@
 // After Dark offline cache. Pages load from the cache first, then the network.
-const CACHE = 'after-dark-v7';
+const CACHE = 'after-dark-v8';
 const ASSETS = [
-  './', 'index.html', 'pond.html', 'rain.html', 'snow.html',
+  './', 'index.html', 'pond.html', 'rain.html', 'snow.html', 'harbor.html',
   'visitor.js', 'scene.css', 'manifest.webmanifest', 'icon.svg',
   'icon-192.png', 'icon-512.png',
 ];
